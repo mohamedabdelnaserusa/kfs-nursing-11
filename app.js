@@ -1,4 +1,3 @@
-// إعداد الاتصال بقاعدة بيانات Supabase الخاصة بك
 const SUPABASE_URL = 'https://trfeuwgkuancyldlezyh.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_UZ6pbd36EI6NBQBjhcs-kA_x_B_4lbn';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -18,7 +17,6 @@ let currentSubject = null;
 let currentExamsList = [];
 let activeExam = null;
 
-// تهيئة الصفحة عند التحميل
 window.onload = () => {
     const grid = document.getElementById('subjects-grid');
     const bankSel = document.getElementById('admin-bank-subject');
@@ -26,14 +24,12 @@ window.onload = () => {
     const manageSel = document.getElementById('admin-manage-subject');
 
     subjects.forEach(sub => {
-        // كروت المواد للطلاب
         const div = document.createElement('div');
         div.className = 'card';
         div.textContent = sub.name;
         div.onclick = () => openSubject(sub);
         grid.appendChild(div);
 
-        // قوائم الاختيار في لوحة الأدمن
         const opt = `<option value="${sub.id}">${sub.name}</option>`;
         bankSel.innerHTML += opt;
         examSel.innerHTML += opt;
@@ -63,45 +59,54 @@ async function openSubject(sub) {
     hideAllViews();
     document.getElementById('tabs-view').classList.remove('hidden');
     document.getElementById('selected-subject-title').textContent = sub.name;
-    switchTab('banks');
+    switchTab('unsolved');
     await loadSubjectData(sub.id);
 }
 
 function switchTab(tab) {
     document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-    if (tab === 'banks') {
-        document.querySelectorAll('.tab-btn')[0].classList.add('active');
-        document.getElementById('banks-list').classList.remove('hidden');
-        document.getElementById('exams-list').classList.add('hidden');
+    document.getElementById('unsolved-banks-list').classList.add('hidden');
+    document.getElementById('solved-banks-list').classList.add('hidden');
+    document.getElementById('exams-list').classList.add('hidden');
+
+    if (tab === 'unsolved') {
+        document.getElementById('tab-unsolved').classList.add('active');
+        document.getElementById('unsolved-banks-list').classList.remove('hidden');
+    } else if (tab === 'solved') {
+        document.getElementById('tab-solved').classList.add('active');
+        document.getElementById('solved-banks-list').classList.remove('hidden');
     } else {
-        document.querySelectorAll('.tab-btn')[1].classList.add('active');
+        document.getElementById('tab-exams').classList.add('active');
         document.getElementById('exams-list').classList.remove('hidden');
-        document.getElementById('banks-list').classList.add('hidden');
     }
 }
 
 async function loadSubjectData(subjectId) {
     const loader = document.getElementById('loading-msg');
-    const banksContainer = document.getElementById('banks-list');
+    const unsolvedContainer = document.getElementById('unsolved-banks-list');
+    const solvedContainer = document.getElementById('solved-banks-list');
     const examsContainer = document.getElementById('exams-list');
     
     loader.classList.remove('hidden');
-    banksContainer.innerHTML = '';
+    unsolvedContainer.innerHTML = '';
+    solvedContainer.innerHTML = '';
     examsContainer.innerHTML = '';
 
-    // جلب البنوك والامتحانات من Supabase
     const { data: banks } = await sb.from('banks').select('*').eq('subject_id', subjectId).order('id', { ascending: true });
     const { data: exams } = await sb.from('exams').select('*').eq('subject_id', subjectId).order('id', { ascending: true });
 
     loader.classList.add('hidden');
     currentExamsList = exams || [];
 
-    // عرض البنوك
-    if (!banks || banks.length === 0) {
-        banksContainer.innerHTML = '<div class="item-row">لا توجد بنوك أسئلة مضافة لهذه المادة حتى الآن.</div>';
+    const unsolvedBanks = (banks || []).filter(b => b.bank_type !== 'solved');
+    const solvedBanks = (banks || []).filter(b => b.bank_type === 'solved');
+
+    // 1. عرض البنوك غير المحلولة
+    if (unsolvedBanks.length === 0) {
+        unsolvedContainer.innerHTML = '<div class="item-row">لا توجد بنوك أسئلة غير محلولة مضافة لهذه المادة حتى الآن.</div>';
     } else {
-        banks.forEach(b => {
-            banksContainer.innerHTML += `
+        unsolvedBanks.forEach(b => {
+            unsolvedContainer.innerHTML += `
                 <div class="item-row">
                     <span><strong>📄 ${b.title}</strong></span>
                     <div>
@@ -113,7 +118,24 @@ async function loadSubjectData(subjectId) {
         });
     }
 
-    // عرض الامتحانات
+    // 2. عرض البنوك المحلولة
+    if (solvedBanks.length === 0) {
+        solvedContainer.innerHTML = '<div class="item-row">لا توجد بنوك أسئلة محلولة مضافة لهذه المادة حتى الآن.</div>';
+    } else {
+        solvedBanks.forEach(b => {
+            solvedContainer.innerHTML += `
+                <div class="item-row">
+                    <span><strong>✅ ${b.title}</strong></span>
+                    <div>
+                        <a href="${b.pdf_url}" target="_blank" download class="btn-outline">تحميل PDF</a>
+                        <button class="btn-primary" onclick="openPdf('${b.title}', '${b.pdf_url}')">عرض الآن</button>
+                    </div>
+                </div>
+            `;
+        });
+    }
+
+    // 3. عرض الامتحانات التفاعلية
     if (currentExamsList.length === 0) {
         examsContainer.innerHTML = '<div class="item-row">لا توجد امتحانات تفاعلية مضافة لهذه المادة حتى الآن.</div>';
     } else {
@@ -265,6 +287,7 @@ function closeAdminPanel() {
 
 async function uploadBank() {
     const subjectId = document.getElementById('admin-bank-subject').value;
+    const bankType = document.getElementById('admin-bank-type').value;
     const title = document.getElementById('admin-bank-title').value.trim();
     const fileInput = document.getElementById('admin-bank-file');
     const btn = document.getElementById('upload-bank-btn');
@@ -278,9 +301,8 @@ async function uploadBank() {
     btn.textContent = 'جاري الرفع...';
 
     const file = fileInput.files[0];
-    const fileName = `${subjectId}_${Date.now()}.pdf`;
+    const fileName = `${subjectId}_${bankType}_${Date.now()}.pdf`;
 
-    // 1. رفع الملف إلى Supabase Storage
     const { error: uploadError } = await sb.storage.from('pdfs').upload(fileName, file);
     if (uploadError) {
         alert('حدث خطأ أثناء رفع الملف: ' + uploadError.message);
@@ -289,12 +311,10 @@ async function uploadBank() {
         return;
     }
 
-    // 2. الحصول على الرابط العام للملف
     const { data: publicUrlData } = sb.storage.from('pdfs').getPublicUrl(fileName);
 
-    // 3. حفظ البيانات في جدول banks
     const { error: dbError } = await sb.from('banks').insert([
-        { subject_id: subjectId, title: title, pdf_url: publicUrlData.publicUrl }
+        { subject_id: subjectId, bank_type: bankType, title: title, pdf_url: publicUrlData.publicUrl }
     ]);
 
     btn.disabled = false;
@@ -359,9 +379,12 @@ async function loadAdminItems() {
 
     list.innerHTML = '';
     (banks || []).forEach(b => {
+        const badge = b.bank_type === 'solved' 
+            ? '<span class="badge-solved">محلول</span>' 
+            : '<span class="badge-unsolved">غير محلول</span>';
         list.innerHTML += `
             <div class="item-row">
-                <span>📄 بنك: ${b.title}</span>
+                <span>📄 ${badge} ${b.title}</span>
                 <button class="btn-danger" onclick="deleteItem('banks', ${b.id})">حذف</button>
             </div>
         `;
@@ -369,7 +392,7 @@ async function loadAdminItems() {
     (exams || []).forEach(e => {
         list.innerHTML += `
             <div class="item-row">
-                <span>📝 امتحان: ${e.title}</span>
+                <span>📝 امتحان تفاعلي: ${e.title}</span>
                 <button class="btn-danger" onclick="deleteItem('exams', ${e.id})">حذف</button>
             </div>
         `;
