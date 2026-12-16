@@ -16,6 +16,7 @@ const subjects = [
 let currentSubject = null;
 let currentExamsList = [];
 let activeExam = null;
+let answeredState = {};
 
 window.onload = () => {
     const grid = document.getElementById('subjects-grid');
@@ -37,7 +38,6 @@ window.onload = () => {
     });
 };
 
-// --- التنقل للطلاب ---
 function hideAllViews() {
     ['subjects-view', 'tabs-view', 'pdf-viewer-view', 'quiz-view', 'admin-panel'].forEach(id => {
         document.getElementById(id).classList.add('hidden');
@@ -101,7 +101,6 @@ async function loadSubjectData(subjectId) {
     const unsolvedBanks = (banks || []).filter(b => b.bank_type !== 'solved');
     const solvedBanks = (banks || []).filter(b => b.bank_type === 'solved');
 
-    // 1. عرض البنوك غير المحلولة
     if (unsolvedBanks.length === 0) {
         unsolvedContainer.innerHTML = '<div class="item-row">لا توجد بنوك أسئلة غير محلولة مضافة لهذه المادة حتى الآن.</div>';
     } else {
@@ -118,7 +117,6 @@ async function loadSubjectData(subjectId) {
         });
     }
 
-    // 2. عرض البنوك المحلولة
     if (solvedBanks.length === 0) {
         solvedContainer.innerHTML = '<div class="item-row">لا توجد بنوك أسئلة محلولة مضافة لهذه المادة حتى الآن.</div>';
     } else {
@@ -135,7 +133,6 @@ async function loadSubjectData(subjectId) {
         });
     }
 
-    // 3. عرض الامتحانات التفاعلية
     if (currentExamsList.length === 0) {
         examsContainer.innerHTML = '<div class="item-row">لا توجد امتحانات تفاعلية مضافة لهذه المادة حتى الآن.</div>';
     } else {
@@ -158,85 +155,163 @@ function openPdf(title, url) {
     document.getElementById('pdf-frame').src = `https://docs.google.com/viewer?url=${encodeURIComponent(url)}&embedded=true`;
 }
 
-// --- محرك الامتحانات ---
+// --- محرك الامتحانات الفوري الاحترافي ---
 function startExam(idx) {
     activeExam = currentExamsList[idx];
+    answeredState = {};
     hideAllViews();
-    document.getElementById('quiz-view').classList.remove('hidden');
-    document.getElementById('quiz-title').textContent = activeExam.title;
-    document.getElementById('exam-result').classList.add('hidden');
+    
+    const quizView = document.getElementById('quiz-view');
+    quizView.classList.remove('hidden');
+    
+    const total = activeExam.questions.length;
+    quizView.innerHTML = `
+        <button class="back-btn" onclick="backToTabs()">← إنهاء والعودة</button>
+        <div class="quiz-top-bar">
+            <h3 class="quiz-heading">📝 ${activeExam.title}</h3>
+            <span class="live-score-badge" id="live-score">النتيجة المباشرة: 0 / ${total}</span>
+        </div>
+        <div id="questions-container"></div>
+        <button id="submit-exam-btn" class="btn-primary full-width" onclick="showFinalSummary()">عرض التقرير النهائي للنتيجة</button>
+        <div id="exam-result" class="result-box hidden"></div>
+    `;
 
     const container = document.getElementById('questions-container');
-    container.innerHTML = '';
 
     activeExam.questions.forEach((q, qIdx) => {
+        const typeLabel = q.type === 'mcq' ? 'Multiple Choice' : (q.type === 'tf' ? 'True / False' : 'Matching');
         let html = `<div class="question-card" id="q-card-${qIdx}">`;
-        html += `<div class="question-text">${qIdx + 1}. ${q.question}</div>`;
+        html += `
+            <div class="q-header">
+                <span class="q-badge">${typeLabel}</span>
+                <span style="color:#64748b; font-size:0.85rem;">Question ${qIdx + 1} of ${total}</span>
+            </div>
+            <div class="question-text">${qIdx + 1}. ${q.question}</div>
+        `;
 
         if (q.type === 'mcq' || q.type === 'tf') {
+            html += `<div id="opts-group-${qIdx}">`;
             q.options.forEach((opt, oIdx) => {
                 html += `
-                    <label class="option-label">
-                        <input type="radio" name="q_${qIdx}" value="${oIdx}"> ${opt}
+                    <label class="option-label" id="opt-label-${qIdx}-${oIdx}" onclick="checkInstantOption(${qIdx}, ${oIdx})">
+                        <input type="radio" name="q_${qIdx}" value="${oIdx}"> <span>${opt}</span>
                     </label>
                 `;
             });
+            html += `</div>`;
         } else if (q.type === 'matching') {
             q.pairs.forEach((pair, pIdx) => {
-                let optionsHtml = `<option value="">-- Select Answer --</option>`;
+                let optionsHtml = `<option value="">-- Select Match --</option>`;
                 q.choices.forEach((ch, cIdx) => {
                     optionsHtml += `<option value="${cIdx}">${ch}</option>`;
                 });
                 html += `
                     <div class="matching-row">
-                        <span>${pair.left}</span>
-                        <select id="match_${qIdx}_${pIdx}">${optionsHtml}</select>
+                        <span><strong>${pair.left}</strong></span>
+                        <select id="match_${qIdx}_${pIdx}" onchange="checkInstantMatching(${qIdx})">${optionsHtml}</select>
                     </div>
                 `;
             });
         }
 
-        html += `<div class="hint-box hidden" id="hint-${qIdx}">💡 <strong>Hint:</strong> ${q.hint || 'راجع هذا الجزء في البنك مرة أخرى.'}</div>`;
+        html += `<div class="feedback-banner hidden" id="feedback-${qIdx}"></div>`;
+        html += `<div class="hint-box hidden" id="hint-${qIdx}">💡 <strong>Hint:</strong> ${q.hint || 'Review this concept in the question bank.'}</div>`;
         html += `</div>`;
         container.innerHTML += html;
     });
 }
 
-function gradeExam() {
-    let score = 0;
-    const total = activeExam.questions.length;
+function checkInstantOption(qIdx, selectedIdx) {
+    if (answeredState[qIdx] !== undefined) return; // منع تغيير الإجابة بعد التصحيح الفوري
 
-    activeExam.questions.forEach((q, qIdx) => {
-        const card = document.getElementById(`q-card-${qIdx}`);
-        const hintBox = document.getElementById(`hint-${qIdx}`);
-        card.classList.remove('correct-border', 'wrong-border');
-        hintBox.classList.add('hidden');
+    const q = activeExam.questions[qIdx];
+    const isCorrect = (selectedIdx === q.answer);
+    answeredState[qIdx] = isCorrect;
 
-        let isCorrect = false;
+    const card = document.getElementById(`q-card-${qIdx}`);
+    const feedback = document.getElementById(`feedback-${qIdx}`);
+    const hintBox = document.getElementById(`hint-${qIdx}`);
 
-        if (q.type === 'mcq' || q.type === 'tf') {
-            const selected = document.querySelector(`input[name="q_${qIdx}"]:checked`);
-            if (selected && parseInt(selected.value) === q.answer) isCorrect = true;
-        } else if (q.type === 'matching') {
-            isCorrect = true;
-            q.pairs.forEach((pair, pIdx) => {
-                const val = document.getElementById(`match_${qIdx}_${pIdx}`).value;
-                if (val === "" || parseInt(val) !== pair.answerIndex) isCorrect = false;
-            });
-        }
-
-        if (isCorrect) {
-            score++;
-            card.classList.add('correct-border');
-        } else {
-            card.classList.add('wrong-border');
-            hintBox.classList.remove('hidden');
+    // تعطيل الخيارات وتلوين الصحيح والخاطئ
+    q.options.forEach((_, oIdx) => {
+        const lbl = document.getElementById(`opt-label-${qIdx}-${oIdx}`);
+        lbl.classList.add('disabled-opt');
+        if (oIdx === q.answer) {
+            lbl.classList.add('opt-correct');
+        } else if (oIdx === selectedIdx && !isCorrect) {
+            lbl.classList.add('opt-wrong');
         }
     });
 
+    feedback.classList.remove('hidden');
+    if (isCorrect) {
+        card.classList.add('correct-card');
+        feedback.className = 'feedback-banner feedback-correct';
+        feedback.innerHTML = '✅ Correct Answer! إجابة صحيحة';
+    } else {
+        card.classList.add('wrong-card');
+        feedback.className = 'feedback-banner feedback-wrong';
+        feedback.innerHTML = `❌ Incorrect! الإجابة الصحيحة هي: (${q.options[q.answer]})`;
+        hintBox.classList.remove('hidden');
+    }
+
+    updateLiveScore();
+}
+
+function checkInstantMatching(qIdx) {
+    const q = activeExam.questions[qIdx];
+    let allSelected = true;
+    let allCorrect = true;
+
+    q.pairs.forEach((pair, pIdx) => {
+        const val = document.getElementById(`match_${qIdx}_${pIdx}`).value;
+        if (val === "") allSelected = false;
+        else if (parseInt(val) !== pair.answerIndex) allCorrect = false;
+    });
+
+    if (!allSelected) return;
+
+    answeredState[qIdx] = allCorrect;
+    const card = document.getElementById(`q-card-${qIdx}`);
+    const feedback = document.getElementById(`feedback-${qIdx}`);
+    const hintBox = document.getElementById(`hint-${qIdx}`);
+
+    card.classList.remove('correct-card', 'wrong-card');
+    feedback.classList.remove('hidden');
+
+    if (allCorrect) {
+        card.classList.add('correct-card');
+        feedback.className = 'feedback-banner feedback-correct';
+        feedback.innerHTML = '✅ All Matches Correct! جميع الاختيارات صحيحة';
+        hintBox.classList.add('hidden');
+    } else {
+        card.classList.add('wrong-card');
+        feedback.className = 'feedback-banner feedback-wrong';
+        feedback.innerHTML = '❌ Some matches are incorrect. راجع التلميح وعدّل اختيارك';
+        hintBox.classList.remove('hidden');
+    }
+
+    updateLiveScore();
+}
+
+function updateLiveScore() {
+    const total = activeExam.questions.length;
+    const score = Object.values(answeredState).filter(v => v === true).length;
+    document.getElementById('live-score').textContent = `النتيجة المباشرة: ${score} / ${total}`;
+}
+
+function showFinalSummary() {
+    const total = activeExam.questions.length;
+    const answeredCount = Object.keys(answeredState).length;
+    const score = Object.values(answeredState).filter(v => v === true).length;
+    const percent = Math.round((score / total) * 100);
+
     const resultBox = document.getElementById('exam-result');
     resultBox.classList.remove('hidden');
-    resultBox.innerHTML = `النتيجة النهائية: ${score} من ${total} (${Math.round((score / total) * 100)}%)`;
+    resultBox.innerHTML = `
+        <div>تمت الإجابة على ${answeredCount} من أصل ${total} سؤال</div>
+        <div style="color: var(--primary); margin-top: 8px; font-size: 1.5rem;">النتيجة النهائية: ${score} / ${total} (${percent}%)</div>
+    `;
     resultBox.scrollIntoView({ behavior: 'smooth' });
 }
 
