@@ -26,18 +26,20 @@
             <div class="grid" id="subjects-grid"></div>
         </section>
 
-        <!-- 2. شاشة تبويبات المادة (بنوك PDF / امتحانات) -->
+        <!-- 2. شاشة تبويبات المادة (3 خانات) -->
         <section id="tabs-view" class="hidden">
             <button class="back-btn" onclick="showSubjects()">← العودة للمواد</button>
             <h2 id="selected-subject-title" class="subject-heading"></h2>
             
             <div class="tabs">
-                <button class="tab-btn active" onclick="switchTab('banks')">1. بنوك الأسئلة (عرض وتحميل PDF)</button>
-                <button class="tab-btn" onclick="switchTab('exams')">2. امتحانات تفاعلية على البنوك</button>
+                <button class="tab-btn active" id="tab-unsolved" onclick="switchTab('unsolved')">1. بنوك الأسئلة (غير محلولة)</button>
+                <button class="tab-btn" id="tab-solved" onclick="switchTab('solved')">2. بنوك الأسئلة (محلولة PDF)</button>
+                <button class="tab-btn" id="tab-exams" onclick="switchTab('exams')">3. امتحانات تفاعلية</button>
             </div>
 
             <div id="loading-msg" class="loading hidden">جاري تحميل البيانات...</div>
-            <div id="banks-list" class="list-container"></div>
+            <div id="unsolved-banks-list" class="list-container"></div>
+            <div id="solved-banks-list" class="list-container hidden"></div>
             <div id="exams-list" class="list-container hidden"></div>
         </section>
 
@@ -71,16 +73,22 @@
             </div>
 
             <div class="admin-grid">
-                <!-- قسم رفع ملف PDF جديد -->
+                <!-- قسم رفع ملف PDF (محلول أو غير محلول) -->
                 <div class="admin-card">
                     <h3>📄 رفع بنك أسئلة (PDF)</h3>
                     <label>اختر المادة:</label>
                     <select id="admin-bank-subject"></select>
+
+                    <label>نوع الملف (الخانة التي سيظهر بها):</label>
+                    <select id="admin-bank-type">
+                        <option value="unsolved">1. بنك أسئلة (غير محلول)</option>
+                        <option value="solved">2. بنك أسئلة (محلول PDF)</option>
+                    </select>
                     
                     <label>اسم البنك (مثال: Bank 1 - Schizophrenia):</label>
                     <input type="text" id="admin-bank-title" placeholder="اكتب عنوان البنك هنا...">
                     
-                    <label>اختر ملف الـ PDF (بعد حذف المقالي):</label>
+                    <label>اختر ملف الـ PDF:</label>
                     <input type="file" id="admin-bank-file" accept="application/pdf">
                     
                     <button class="btn-primary full-width" id="upload-bank-btn" onclick="uploadBank()">رفع وحفظ البنك</button>
@@ -96,7 +104,7 @@
                     <input type="text" id="admin-exam-title" placeholder="اكتب عنوان الامتحان هنا...">
                     
                     <label>كود الأسئلة (JSON):</label>
-                    <textarea id="admin-exam-json" rows="7" dir="ltr" placeholder='[{"type":"mcq","question":"...","options":["A","B"],"answer":0,"hint":"..."}]'></textarea>
+                    <textarea id="admin-exam-json" rows="9" dir="ltr" placeholder='[{"type":"mcq","question":"...","options":["A","B"],"answer":0,"hint":"..."}]'></textarea>
                     
                     <button class="btn-primary full-width" id="upload-exam-btn" onclick="uploadExam()">حفظ ونشر الامتحان</button>
                 </div>
