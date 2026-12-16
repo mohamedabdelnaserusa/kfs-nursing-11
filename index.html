@@ -72,6 +72,20 @@
                 </div>
             </div>
 
+            <!-- إحصائيات الزوار المباشرة (تظهر للأدمن فقط) -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 20px;">
+                <div class="admin-card" style="text-align: center; border-right: 4px solid #16a34a; margin: 0;">
+                    <h4 style="margin: 0 0 8px 0; color: #16a34a;">🟢 المتواجدون الآن (Live)</h4>
+                    <div id="online-users-count" style="font-size: 2rem; font-weight: bold;">...</div>
+                    <small style="color: #666;">يتحدث تلقائياً لحظة بلحظة</small>
+                </div>
+                <div class="admin-card" style="text-align: center; border-right: 4px solid #2563eb; margin: 0;">
+                    <h4 style="margin: 0 0 8px 0; color: #2563eb;">📊 إجمالي الزيارات</h4>
+                    <div id="total-visits-count" style="font-size: 2rem; font-weight: bold;">...</div>
+                    <small style="color: #666;">عدد جلسات الدخول للمنصة</small>
+                </div>
+            </div>
+
             <div class="admin-grid">
                 <!-- قسم رفع ملف PDF (محلول أو غير محلول) -->
                 <div class="admin-card">
@@ -140,5 +154,57 @@
     </footer>
 
     <script src="app.js"></script>
+
+    <!-- Firebase Realtime Analytics -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+    <script>
+        (function () {
+            const firebaseConfig = {
+                apiKey: "AIzaSyANXNqjg4GM5HnEKrrU1RZIYTnrXeK-QLM",
+                authDomain: "nursing-exams-stats.firebaseapp.com",
+                databaseURL: "https://nursing-exams-stats-default-rtdb.firebaseio.com",
+                projectId: "nursing-exams-stats",
+                storageBucket: "nursing-exams-stats.firebasestorage.app",
+                messagingSenderId: "732517024371",
+                appId: "1:732517024371:web:2274bfb57cc96eb912e006"
+            };
+
+            firebase.initializeApp(firebaseConfig);
+            const db = firebase.database();
+
+            // 1. تسجيل الزيارة في الجلسة الحالية
+            const totalVisitsRef = db.ref('stats/totalVisits');
+            if (!sessionStorage.getItem('batch11_visited')) {
+                totalVisitsRef.transaction((current) => (current || 0) + 1);
+                sessionStorage.setItem('batch11_visited', 'true');
+            }
+
+            // 2. تسجيل التواجد اللحظي وحذفه تلقائياً عند إغلاق الصفحة
+            const activeUsersRef = db.ref('stats/activeUsers');
+            const connectedRef = db.ref('.info/connected');
+
+            connectedRef.on('value', (snap) => {
+                if (snap.val() === true) {
+                    const userSession = activeUsersRef.push();
+                    userSession.onDisconnect().remove();
+                    userSession.set({
+                        joinedAt: firebase.database.ServerValue.TIMESTAMP
+                    });
+                }
+            });
+
+            // 3. تحديث الأرقام داخل لوحة الأدمن فقط
+            activeUsersRef.on('value', (snap) => {
+                const onlineEl = document.getElementById('online-users-count');
+                if (onlineEl) onlineEl.textContent = snap.numChildren();
+            });
+
+            totalVisitsRef.on('value', (snap) => {
+                const totalEl = document.getElementById('total-visits-count');
+                if (totalEl) totalEl.textContent = snap.val() || 0;
+            });
+        })();
+    </script>
 </body>
 </html>
