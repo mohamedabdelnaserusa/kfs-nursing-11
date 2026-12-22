@@ -1,4 +1,152 @@
-<footer>
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>منصة طلاب الدفعة 11 - الفرقة الرابعة</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+    <header>
+        <div class="container header-flex">
+            <div>
+                <h1>منصة طلاب الدفعة 11 - الفرقة الرابعة</h1>
+                <p>مبادرة طلابية مستقلة لتنظيم بنوك الأسئلة والامتحانات التفاعلية</p>
+            </div>
+            <button id="open-admin-btn" class="admin-toggle-btn" onclick="openAdminModal()">⚙️ لوحة الأدمن</button>
+        </div>
+    </header>
+
+    <main class="container">
+        <!-- 1. شاشة اختيار المواد -->
+        <section id="subjects-view">
+            <h2 class="section-title">المواد الدراسية (الفرقة الرابعة)</h2>
+            <div class="grid" id="subjects-grid"></div>
+        </section>
+
+        <!-- 2. شاشة تبويبات المادة (3 خانات) -->
+        <section id="tabs-view" class="hidden">
+            <button class="back-btn" onclick="showSubjects()">← العودة للمواد</button>
+            <h2 id="selected-subject-title" class="subject-heading"></h2>
+            
+            <div class="tabs">
+                <button class="tab-btn active" id="tab-unsolved" onclick="switchTab('unsolved')">1. بنوك الأسئلة (غير محلولة)</button>
+                <button class="tab-btn" id="tab-solved" onclick="switchTab('solved')">2. بنوك الأسئلة (محلولة PDF)</button>
+                <button class="tab-btn" id="tab-exams" onclick="switchTab('exams')">3. امتحانات تفاعلية</button>
+            </div>
+
+            <div id="loading-msg" class="loading hidden">جاري تحميل البيانات...</div>
+            <div id="unsolved-banks-list" class="list-container"></div>
+            <div id="solved-banks-list" class="list-container hidden"></div>
+            <div id="exams-list" class="list-container hidden"></div>
+        </section>
+
+        <!-- 3. شاشة عرض PDF -->
+        <section id="pdf-viewer-view" class="hidden">
+            <button class="back-btn" onclick="backToTabs()">← رجوع للقائمة</button>
+            <div class="pdf-header">
+                <h3 id="pdf-title"></h3>
+                <a id="pdf-download-link" href="#" target="_blank" download class="btn-primary">تحميل الملف PDF</a>
+            </div>
+            <iframe id="pdf-frame" src="" width="100%" height="620px"></iframe>
+        </section>
+
+        <!-- 4. شاشة الامتحان التفاعلي -->
+        <section id="quiz-view" class="hidden">
+            <button class="back-btn" onclick="backToTabs()">← إنهاء والعودة</button>
+            <h3 id="quiz-title" class="quiz-heading"></h3>
+            <div id="questions-container"></div>
+            <button id="submit-exam-btn" class="btn-primary full-width" onclick="gradeExam()">تصحيح الامتحان وعرض النتيجة</button>
+            <div id="exam-result" class="result-box hidden"></div>
+        </section>
+
+        <!-- 5. لوحة تحكم الأدمن -->
+        <section id="admin-panel" class="hidden">
+            <div class="admin-header">
+                <h2>لوحة تحكم الأدمن (إدارة المحتوى)</h2>
+                <div>
+                    <button class="back-btn" onclick="closeAdminPanel()">العودة للموقع</button>
+                    <button class="btn-danger" onclick="adminLogout()">تسجيل خروج</button>
+                </div>
+            </div>
+
+            <!-- إحصائيات الزوار المباشرة (تظهر للأدمن فقط) -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 20px;">
+                <div class="admin-card" style="text-align: center; border-right: 4px solid #16a34a; margin: 0;">
+                    <h4 style="margin: 0 0 8px 0; color: #16a34a;">🟢 المتواجدون الآن (Live)</h4>
+                    <div id="online-users-count" style="font-size: 2rem; font-weight: bold;">...</div>
+                    <small style="color: #666;">يتحدث تلقائياً لحظة بلحظة</small>
+                </div>
+                <div class="admin-card" style="text-align: center; border-right: 4px solid #2563eb; margin: 0;">
+                    <h4 style="margin: 0 0 8px 0; color: #2563eb;">📊 إجمالي الزيارات</h4>
+                    <div id="total-visits-count" style="font-size: 2rem; font-weight: bold;">...</div>
+                    <small style="color: #666;">عدد جلسات الدخول للمنصة</small>
+                </div>
+            </div>
+
+            <div class="admin-grid">
+                <!-- قسم رفع ملف PDF (محلول أو غير محلول) -->
+                <div class="admin-card">
+                    <h3>📄 رفع بنك أسئلة (PDF)</h3>
+                    <label>اختر المادة:</label>
+                    <select id="admin-bank-subject"></select>
+
+                    <label>نوع الملف (الخانة التي سيظهر بها):</label>
+                    <select id="admin-bank-type">
+                        <option value="unsolved">1. بنك أسئلة (غير محلول)</option>
+                        <option value="solved">2. بنك أسئلة (محلول PDF)</option>
+                    </select>
+                    
+                    <label>اسم البنك (مثال: Bank 1 - Schizophrenia):</label>
+                    <input type="text" id="admin-bank-title" placeholder="اكتب عنوان البنك هنا...">
+                    
+                    <label>اختر ملف الـ PDF:</label>
+                    <input type="file" id="admin-bank-file" accept="application/pdf">
+                    
+                    <button class="btn-primary full-width" id="upload-bank-btn" onclick="uploadBank()">رفع وحفظ البنك</button>
+                </div>
+
+                <!-- قسم إضافة امتحان تفاعلي -->
+                <div class="admin-card">
+                    <h3>📝 إضافة امتحان تفاعلي</h3>
+                    <label>اختر المادة:</label>
+                    <select id="admin-exam-subject"></select>
+                    
+                    <label>اسم الامتحان (مثال: Exam 1 - Schizophrenia):</label>
+                    <input type="text" id="admin-exam-title" placeholder="اكتب عنوان الامتحان هنا...">
+                    
+                    <label>كود الأسئلة (JSON):</label>
+                    <textarea id="admin-exam-json" rows="9" dir="ltr" placeholder='[{"type":"mcq","question":"...","options":["A","B"],"answer":0,"hint":"..."}]'></textarea>
+                    
+                    <button class="btn-primary full-width" id="upload-exam-btn" onclick="uploadExam()">حفظ ونشر الامتحان</button>
+                </div>
+            </div>
+
+            <!-- إدارة وحذف المحتوى الحالي -->
+            <div class="admin-card" style="margin-top: 20px;">
+                <h3>🗑️ إدارة وحذف الملفات والامتحانات المرفوعة</h3>
+                <label>اختر المادة لعرض محتواها وحذفه:</label>
+                <select id="admin-manage-subject" onchange="loadAdminItems()"></select>
+                <div id="admin-items-list" style="margin-top: 15px;"></div>
+            </div>
+        </section>
+    </main>
+
+    <!-- نافذة تسجيل دخول الأدمن -->
+    <div id="login-modal" class="modal hidden">
+        <div class="modal-content">
+            <h3>تسجيل دخول الأدمن</h3>
+            <input type="email" id="admin-email" placeholder="البريد الإلكتروني">
+            <input type="password" id="admin-password" placeholder="كلمة المرور">
+            <button class="btn-primary full-width" onclick="adminLogin()">دخول</button>
+            <button class="back-btn full-width" style="margin-top:8px;" onclick="closeLoginModal()">إلغاء</button>
+            <p id="login-error" class="error-text"></p>
+        </div>
+    </div>
+
+    <footer>
         <div class="disclaimer-box">
             <p>
                 <strong>⚠️ إخلاء مسؤولية قانونية:</strong> هذه المنصة هي مبادرة طلابية تطوعية مستقلة تهدف إلى تنظيم المحتوى الدراسي وتسهيل الوصول إليه، وهي <strong>غير تابعة رسمياً لكلية التمريض أو جامعة كفر الشيخ</strong> بأي شكل من الأشكال، ولا تمثل أي جهة إدارية أو أكاديمية.
@@ -12,3 +160,59 @@
             تواصل معي تليجرام (@medoabdelnaser)
         </a>
     </footer>
+
+    <script src="app.js"></script>
+
+    <!-- Firebase Realtime Analytics -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+    <script>
+        (function () {
+            const firebaseConfig = {
+                apiKey: "AIzaSyANXNqjg4GM5HnEKrrU1RZIYTnrXeK-QLM",
+                authDomain: "nursing-exams-stats.firebaseapp.com",
+                databaseURL: "https://nursing-exams-stats-default-rtdb.firebaseio.com",
+                projectId: "nursing-exams-stats",
+                storageBucket: "nursing-exams-stats.firebasestorage.app",
+                messagingSenderId: "732517024371",
+                appId: "1:732517024371:web:2274bfb57cc96eb912e006"
+            };
+
+            firebase.initializeApp(firebaseConfig);
+            const db = firebase.database();
+
+            // 1. تسجيل الزيارة في الجلسة الحالية
+            const totalVisitsRef = db.ref('stats/totalVisits');
+            if (!sessionStorage.getItem('batch11_visited')) {
+                totalVisitsRef.transaction((current) => (current || 0) + 1);
+                sessionStorage.setItem('batch11_visited', 'true');
+            }
+
+            // 2. تسجيل التواجد اللحظي وحذفه تلقائياً عند إغلاق الصفحة
+            const activeUsersRef = db.ref('stats/activeUsers');
+            const connectedRef = db.ref('.info/connected');
+
+            connectedRef.on('value', (snap) => {
+                if (snap.val() === true) {
+                    const userSession = activeUsersRef.push();
+                    userSession.onDisconnect().remove();
+                    userSession.set({
+                        joinedAt: firebase.database.ServerValue.TIMESTAMP
+                    });
+                }
+            });
+
+            // 3. تحديث الأرقام داخل لوحة الأدمن فقط
+            activeUsersRef.on('value', (snap) => {
+                const onlineEl = document.getElementById('online-users-count');
+                if (onlineEl) onlineEl.textContent = snap.numChildren();
+            });
+
+            totalVisitsRef.on('value', (snap) => {
+                const totalEl = document.getElementById('total-visits-count');
+                if (totalEl) totalEl.textContent = snap.val() || 0;
+            });
+        })();
+    </script>
+</body>
+</html>
