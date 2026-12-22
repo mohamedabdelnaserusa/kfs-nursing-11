@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>منصة طلاب الدفعة 11 - الفرقة الرابعة</title>
     <link rel="stylesheet" href="style.css">
+    <script>
+        try { if (localStorage.getItem('batch11_theme') === 'dark') document.documentElement.dataset.theme = 'dark'; } catch (e) {}
+    </script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body>
@@ -15,7 +18,10 @@
                 <h1>منصة طلاب الدفعة 11 - الفرقة الرابعة</h1>
                 <p>مبادرة طلابية مستقلة لتنظيم بنوك الأسئلة والامتحانات التفاعلية</p>
             </div>
-            <button id="open-admin-btn" class="admin-toggle-btn" onclick="openAdminModal()">⚙️ لوحة الأدمن</button>
+            <div class="header-actions">
+                <button type="button" id="theme-toggle" class="admin-toggle-btn" aria-label="تبديل الوضع الليلي">🌓</button>
+                <button id="open-admin-btn" class="admin-toggle-btn" onclick="openAdminModal()">⚙️ لوحة الأدمن</button>
+            </div>
         </div>
     </header>
 
@@ -73,16 +79,16 @@
             </div>
 
             <!-- إحصائيات الزوار المباشرة (تظهر للأدمن فقط) -->
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 15px; margin-bottom: 20px;">
-                <div class="admin-card" style="text-align: center; border-right: 4px solid #16a34a; margin: 0;">
-                    <h4 style="margin: 0 0 8px 0; color: #16a34a;">🟢 المتواجدون الآن (Live)</h4>
-                    <div id="online-users-count" style="font-size: 2rem; font-weight: bold;">...</div>
-                    <small style="color: #666;">يتحدث تلقائياً لحظة بلحظة</small>
+            <div class="stats-grid">
+                <div class="admin-card stat-card stat-live">
+                    <h4>🟢 المتواجدون الآن (Live)</h4>
+                    <div id="online-users-count">...</div>
+                    <small>يتحدث تلقائياً لحظة بلحظة</small>
                 </div>
-                <div class="admin-card" style="text-align: center; border-right: 4px solid #2563eb; margin: 0;">
-                    <h4 style="margin: 0 0 8px 0; color: #2563eb;">📊 إجمالي الزيارات</h4>
-                    <div id="total-visits-count" style="font-size: 2rem; font-weight: bold;">...</div>
-                    <small style="color: #666;">عدد جلسات الدخول للمنصة</small>
+                <div class="admin-card stat-card">
+                    <h4>📊 إجمالي الزيارات</h4>
+                    <div id="total-visits-count">...</div>
+                    <small>عدد جلسات الدخول للمنصة</small>
                 </div>
             </div>
 
@@ -125,11 +131,11 @@
             </div>
 
             <!-- إدارة وحذف المحتوى الحالي -->
-            <div class="admin-card" style="margin-top: 20px;">
+            <div class="admin-card">
                 <h3>🗑️ إدارة وحذف الملفات والامتحانات المرفوعة</h3>
                 <label>اختر المادة لعرض محتواها وحذفه:</label>
                 <select id="admin-manage-subject" onchange="loadAdminItems()"></select>
-                <div id="admin-items-list" style="margin-top: 15px;"></div>
+                <div id="admin-items-list"></div>
             </div>
         </section>
     </main>
@@ -162,6 +168,32 @@
     </footer>
 
     <script src="app.js"></script>
+
+    <!-- الوضع الليلي وشريط تقدم الامتحان -->
+    <script>
+        (function () {
+            const root = document.documentElement;
+            document.getElementById('theme-toggle').addEventListener('click', () => {
+                const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+                root.dataset.theme = theme;
+                try { localStorage.setItem('batch11_theme', theme); } catch (e) {}
+            });
+
+            const quiz = document.getElementById('quiz-view');
+            new MutationObserver(() => {
+                const bar = quiz.querySelector('.quiz-top-bar');
+                if (!bar) return;
+                if (!bar.querySelector('.quiz-progress')) {
+                    bar.insertAdjacentHTML('beforeend', '<div class="quiz-progress"><i></i></div>');
+                }
+                const total = quiz.querySelectorAll('.question-card').length;
+                const done = quiz.querySelectorAll('.correct-card, .wrong-card').length;
+                const width = (total ? (done / total) * 100 : 0) + '%';
+                const fill = bar.querySelector('.quiz-progress i');
+                if (fill.style.width !== width) fill.style.width = width;
+            }).observe(quiz, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+        })();
+    </script>
 
     <!-- Firebase Realtime Analytics -->
     <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
