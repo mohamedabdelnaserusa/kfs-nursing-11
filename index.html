@@ -173,6 +173,34 @@ footer{background:#0a1533;color:#c6d1ee;border:0;padding-block:34px}
 .disclaimer-box{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.12);border-radius:18px}
 .disclaimer-box strong{color:var(--gold)}
 .telegram-btn{border-radius:14px}
+
+/* ===== تصميم لوحة الأدمن الاحترافية ===== */
+.admin-shell{display:flex;flex-direction:column;gap:16px}
+.admin-topbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px;box-shadow:var(--shadow)}
+.admin-topbar h2{font-size:1.2rem;color:var(--primary-dark)}
+.admin-sub{font-size:.84rem;color:var(--text-muted);margin-top:2px}
+.admin-topbar-actions{display:flex;gap:8px;flex-wrap:wrap}
+
+.admin-nav{display:flex;gap:8px;overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:8px;box-shadow:var(--shadow)}
+.admin-nav-btn{flex:1 0 auto;min-height:44px;padding:8px 16px;border:0;border-radius:11px;background:transparent;color:var(--text-muted);font-weight:600;font-size:.9rem;cursor:pointer;white-space:nowrap;transition:.2s}
+.admin-nav-btn:hover{background:var(--soft);color:var(--text)}
+.admin-nav-btn.active{background:linear-gradient(135deg,#2454d6,#153a9e);color:#fff;box-shadow:0 6px 14px -6px #2454d6}
+
+.stats-grid-4{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.admin-kpi{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:4px;box-shadow:var(--shadow)}
+.kpi-label{font-size:.84rem;color:var(--text-muted);font-weight:600}
+.admin-kpi strong{font-size:2rem;color:var(--primary);line-height:1.2;font-family:'Alexandria',sans-serif}
+.kpi-live strong{color:var(--success)}
+.admin-kpi small{font-size:.78rem;color:var(--text-muted)}
+
+.admin-card-pro{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:22px;box-shadow:var(--shadow)}
+.admin-card-pro h3{font-size:1.08rem;color:var(--primary-dark);margin-bottom:14px}
+.admin-card-pro label{display:block;margin:12px 0 6px;font-size:.88rem;font-weight:600}
+.form-row-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+
+.preview-path-box{background:var(--hint-bg);border:1px dashed var(--gold);color:var(--hint);border-radius:12px;padding:10px 14px;font-size:.88rem;margin-bottom:12px}
+.file-drop-input{padding:14px;border:2px dashed var(--line);background:var(--soft);cursor:pointer}
+
 @media(min-width:760px){header{padding-block:34px 40px}.card{min-height:190px;font-size:1rem}}
 @media(prefers-reduced-motion:reduce){.ecg path{animation:none}}
 </style>
@@ -240,74 +268,122 @@ footer{background:#0a1533;color:#c6d1ee;border:0;padding-block:34px}
             <div id="exam-result" class="result-box hidden"></div>
         </section>
 
-        <!-- 5. لوحة تحكم الأدمن -->
-        <section id="admin-panel" class="hidden">
-            <div class="admin-header">
-                <h2>لوحة تحكم الأدمن (إدارة المحتوى)</h2>
+        <!-- 5. لوحة تحكم الأدمن الاحترافية -->
+        <section id="admin-panel" class="hidden admin-shell">
+            <!-- الهيدر العلوي للوحة -->
+            <div class="admin-topbar">
                 <div>
-                    <button class="back-btn" onclick="closeAdminPanel()">العودة للموقع</button>
-                    <button class="btn-danger" onclick="adminLogout()">تسجيل خروج</button>
+                    <h2>لوحة التحكم والإدارة</h2>
+                    <p class="admin-sub">منصة طلاب الدفعة 11 — إدارة المحتوى والامتحانات</p>
+                </div>
+                <div class="admin-topbar-actions">
+                    <button type="button" class="btn-outline" onclick="closeAdminPanel()">👁️ معاينة الموقع</button>
+                    <button type="button" class="btn-danger" onclick="adminLogout()">تسجيل خروج</button>
                 </div>
             </div>
 
-            <!-- إحصائيات الزوار المباشرة (تظهر للأدمن فقط) -->
-            <div class="stats-grid">
-                <div class="admin-card stat-card stat-live">
-                    <h4>🟢 المتواجدون الآن (Live)</h4>
-                    <div id="online-users-count">...</div>
-                    <small>يتحدث تلقائياً لحظة بلحظة</small>
-                </div>
-                <div class="admin-card stat-card">
-                    <h4>📊 إجمالي الزيارات</h4>
-                    <div id="total-visits-count">...</div>
-                    <small>عدد جلسات الدخول للمنصة</small>
+            <!-- شريط التبويبات الاحترافي -->
+            <nav class="admin-nav" aria-label="أقسام لوحة الأدمن">
+                <button type="button" class="admin-nav-btn active" onclick="switchAdminTab('overview', this)">📊 نظرة عامة</button>
+                <button type="button" class="admin-nav-btn" onclick="switchAdminTab('upload-pdf', this)">📄 رفع PDF</button>
+                <button type="button" class="admin-nav-btn" onclick="switchAdminTab('upload-exam', this)">📝 إضافة امتحان</button>
+                <button type="button" class="admin-nav-btn" onclick="switchAdminTab('manage', this)">🗂️ إدارة وترتيب المحتوى</button>
+            </nav>
+
+            <!-- تبويب 1: نظرة عامة -->
+            <div id="admin-tab-overview" class="admin-tab-pane">
+                <div class="stats-grid-4">
+                    <div class="admin-kpi kpi-live">
+                        <span class="kpi-label">🟢 المتواجدون الآن</span>
+                        <strong id="online-users-count">...</strong>
+                        <small>تحديث لحظي (معرّف ثابت لكل متصفح)</small>
+                    </div>
+                    <div class="admin-kpi">
+                        <span class="kpi-label">📊 إجمالي الزيارات</span>
+                        <strong id="total-visits-count">...</strong>
+                        <small>جلسات الدخول</small>
+                    </div>
+                    <div class="admin-kpi">
+                        <span class="kpi-label">📚 المواد النشطة</span>
+                        <strong>8</strong>
+                        <small>الفرقة الرابعة</small>
+                    </div>
+                    <div class="admin-kpi">
+                        <span class="kpi-label">⚡ اختصارات سريعة</span>
+                        <div style="display:flex; gap:6px; margin-top:8px;">
+                            <button type="button" class="btn-primary" style="padding:6px 10px; font-size:.8rem;" onclick="switchAdminTab('upload-pdf')">+ PDF</button>
+                            <button type="button" class="btn-outline" style="padding:6px 10px; font-size:.8rem;" onclick="switchAdminTab('upload-exam')">+ امتحان</button>
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            <div class="admin-grid">
-                <!-- قسم رفع ملف PDF (محلول أو غير محلول) -->
-                <div class="admin-card">
-                    <h3>📄 رفع بنك أسئلة (PDF)</h3>
-                    <label>اختر المادة:</label>
-                    <select id="admin-bank-subject"></select>
+            <!-- تبويب 2: رفع PDF مع المعاينة -->
+            <div id="admin-tab-upload-pdf" class="admin-tab-pane hidden">
+                <div class="admin-card-pro">
+                    <h3>📄 رفع بنك أسئلة أو ملف PDF</h3>
+                    <div id="pdf-preview-path" class="preview-path-box">
+                        📍 سيتم الحفظ في: <strong>اختر المادة والنوع أولاً</strong>
+                    </div>
 
-                    <label>نوع الملف (الخانة التي سيظهر بها):</label>
-                    <select id="admin-bank-type">
-                        <option value="unsolved">1. بنك أسئلة (غير محلول)</option>
-                        <option value="solved">2. بنك أسئلة (محلول PDF)</option>
-                    </select>
-                    
-                    <label>اسم البنك (مثال: Bank 1 - Schizophrenia):</label>
-                    <input type="text" id="admin-bank-title" placeholder="اكتب عنوان البنك هنا...">
-                    
+                    <div class="form-row-2">
+                        <div>
+                            <label>المادة:</label>
+                            <select id="admin-bank-subject" onchange="updateAdminPreview()"></select>
+                        </div>
+                        <div>
+                            <label>حالة الحل (الخانة):</label>
+                            <select id="admin-bank-type" onchange="updateAdminPreview()">
+                                <option value="unsolved">1. غير محلول (Unsolved)</option>
+                                <option value="solved">2. محلول PDF (Solved)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <label>عنوان الملف:</label>
+                    <input type="text" id="admin-bank-title" placeholder="مثال: Bank 1 - Schizophrenia">
+
                     <label>اختر ملف الـ PDF:</label>
-                    <input type="file" id="admin-bank-file" accept="application/pdf">
-                    
-                    <button class="btn-primary full-width" id="upload-bank-btn" onclick="uploadBank()">رفع وحفظ البنك</button>
-                </div>
+                    <input type="file" id="admin-bank-file" accept="application/pdf" class="file-drop-input">
 
-                <!-- قسم إضافة امتحان تفاعلي -->
-                <div class="admin-card">
-                    <h3>📝 إضافة امتحان تفاعلي</h3>
-                    <label>اختر المادة:</label>
-                    <select id="admin-exam-subject"></select>
-                    
-                    <label>اسم الامتحان (مثال: Exam 1 - Schizophrenia):</label>
-                    <input type="text" id="admin-exam-title" placeholder="اكتب عنوان الامتحان هنا...">
-                    
-                    <label>كود الأسئلة (JSON):</label>
-                    <textarea id="admin-exam-json" rows="9" dir="ltr" placeholder='[{"type":"mcq","question":"...","options":["A","B"],"answer":0,"hint":"..."}]'></textarea>
-                    
-                    <button class="btn-primary full-width" id="upload-exam-btn" onclick="uploadExam()">حفظ ونشر الامتحان</button>
+                    <button type="button" class="btn-primary full-width" id="upload-bank-btn" onclick="uploadBank()">⬆️ رفع وحفظ الملف</button>
                 </div>
             </div>
 
-            <!-- إدارة وحذف المحتوى الحالي -->
-            <div class="admin-card">
-                <h3>🗑️ إدارة وحذف الملفات والامتحانات المرفوعة</h3>
-                <label>اختر المادة لعرض محتواها وحذفه:</label>
-                <select id="admin-manage-subject" onchange="loadAdminItems()"></select>
-                <div id="admin-items-list"></div>
+            <!-- تبويب 3: إضافة امتحان تفاعلي مع فاحص JSON -->
+            <div id="admin-tab-upload-exam" class="admin-tab-pane hidden">
+                <div class="admin-card-pro">
+                    <h3>📝 إضافة امتحان تفاعلي جديد</h3>
+                    <div class="form-row-2">
+                        <div>
+                            <label>المادة:</label>
+                            <select id="admin-exam-subject"></select>
+                        </div>
+                        <div>
+                            <label>اسم الامتحان:</label>
+                            <input type="text" id="admin-exam-title" placeholder="مثال: Midterm 2026 - Psychiatry">
+                        </div>
+                    </div>
+
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px;">
+                        <label style="margin:0;">كود الأسئلة (JSON):</label>
+                        <button type="button" class="btn-outline" style="min-height:34px; padding:4px 12px; font-size:.82rem;" onclick="validateExamJson()">🔍 فحص الكود قبل النشر</button>
+                    </div>
+                    <p id="json-check-msg" style="font-size:.84rem; margin:6px 0;"></p>
+                    <textarea id="admin-exam-json" rows="10" dir="ltr" placeholder='[{"type":"mcq","question":"...","options":["A","B"],"answer":0,"hint":"..."}]'></textarea>
+
+                    <button type="button" class="btn-primary full-width" id="upload-exam-btn" onclick="uploadExam()">🚀 حفظ ونشر الامتحان</button>
+                </div>
+            </div>
+
+            <!-- تبويب 4: إدارة وترتيب المحتوى -->
+            <div id="admin-tab-manage" class="admin-tab-pane hidden">
+                <div class="admin-card-pro">
+                    <h3>🗂️ إدارة وترتيب المحتوى المرفوع</h3>
+                    <label>اختر المادة لعرض وإدارة وترتيب ملفاتها وامتحاناتها:</label>
+                    <select id="admin-manage-subject" onchange="loadAdminItems()"></select>
+                    <div id="admin-items-list" style="margin-top:16px;"></div>
+                </div>
             </div>
         </section>
     </main>
@@ -341,8 +417,99 @@ footer{background:#0a1533;color:#c6d1ee;border:0;padding-block:34px}
 
     <script src="app.js"></script>
 
-    <!-- الوضع الليلي وشريط تقدم الامتحان -->
+    <!-- دوال لوحة الأدمن الجديدة + تغيير الترتيب + الوضع الليلي وشريط تقدم الامتحان -->
     <script>
+        function switchAdminTab(tabName, btnEl) {
+            document.querySelectorAll('.admin-tab-pane').forEach(p => p.classList.add('hidden'));
+            const target = document.getElementById('admin-tab-' + tabName);
+            if (target) target.classList.remove('hidden');
+
+            document.querySelectorAll('.admin-nav-btn').forEach(b => b.classList.remove('active'));
+            if (btnEl) {
+                btnEl.classList.add('active');
+            } else {
+                const autoBtn = document.querySelector(`.admin-nav-btn[onclick*="'${tabName}'"]`);
+                if (autoBtn) autoBtn.classList.add('active');
+            }
+            if (tabName === 'upload-pdf') updateAdminPreview();
+            if (tabName === 'manage' && typeof loadAdminItems === 'function') loadAdminItems();
+        }
+
+        function updateAdminPreview() {
+            const subjSel = document.getElementById('admin-bank-subject');
+            const typeSel = document.getElementById('admin-bank-type');
+            const box = document.getElementById('pdf-preview-path');
+            if (!subjSel || !typeSel || !box) return;
+
+            const subjText = subjSel.options[subjSel.selectedIndex]?.text || 'اختر مادة';
+            const typeText = typeSel.options[typeSel.selectedIndex]?.text || '';
+            box.innerHTML = `📍 سيتم الحفظ في: <strong>${subjText} ← ${typeText}</strong>`;
+        }
+
+        function validateExamJson() {
+            const raw = document.getElementById('admin-exam-json').value.trim();
+            const msg = document.getElementById('json-check-msg');
+            if (!raw) {
+                msg.textContent = '⚠️ الصق كود JSON أولاً.';
+                msg.style.color = 'var(--danger)';
+                return;
+            }
+            try {
+                const parsed = JSON.parse(raw);
+                if (!Array.isArray(parsed)) throw new Error('يجب أن يكون الكود قائمة تبدأ بـ [ وتنتهي بـ ]');
+                msg.textContent = `✅ الكود سليم وجاهز للنشر — عدد الأسئلة: ${parsed.length} سؤال.`;
+                msg.style.color = 'var(--success)';
+            } catch (e) {
+                msg.textContent = `❌ خطأ في الكود: ${e.message}`;
+                msg.style.color = 'var(--danger)';
+            }
+        }
+
+        // === دوال تغيير ترتيب المحتوى المرفوع ===
+        async function updateItemOrder(tableName, itemId, newOrder) {
+            const orderNum = parseInt(newOrder, 10);
+            if (isNaN(orderNum) || orderNum < 1) {
+                alert('يرجى إدخال رقم صحيح أكبر من 0');
+                return;
+            }
+            const client = (typeof supabaseClient !== 'undefined') ? supabaseClient : (typeof _supabase !== 'undefined' ? _supabase : window.supabaseClient);
+            if (!client) {
+                alert('تعذر العثور على اتصال Supabase.');
+                return;
+            }
+            const { error } = await client
+                .from(tableName)
+                .update({ sort_order: orderNum })
+                .eq('id', itemId);
+
+            if (error) {
+                console.error(error);
+                alert('حدث خطأ أثناء تحديث الترتيب: ' + error.message);
+                return;
+            }
+            if (typeof loadAdminItems === 'function') loadAdminItems();
+        }
+
+        async function moveItemOrder(tableName, itemId, currentOrder, direction) {
+            const newOrder = Math.max(1, (parseInt(currentOrder, 10) || 1) + direction);
+            await updateItemOrder(tableName, itemId, newOrder);
+        }
+
+        function createOrderControlsHTML(tableName, itemId, currentOrder) {
+            const order = parseInt(currentOrder, 10) || 1;
+            return `
+                <div class="order-controls" style="display:flex; align-items:center; gap:4px; margin-inline-end:8px;">
+                    <button type="button" class="btn-outline" style="min-height:34px; padding:2px 8px;" 
+                        onclick="moveItemOrder('${tableName}', ${itemId}, ${order}, -1)" title="رفع لفوق">▲</button>
+                    <input type="number" min="1" value="${order}" 
+                        style="width:54px; min-height:34px; padding:2px 6px; text-align:center;"
+                        onchange="updateItemOrder('${tableName}', ${itemId}, this.value)" title="رقم الترتيب">
+                    <button type="button" class="btn-outline" style="min-height:34px; padding:2px 8px;" 
+                        onclick="moveItemOrder('${tableName}', ${itemId}, ${order}, 1)" title="إنزال لتحت">▼</button>
+                </div>
+            `;
+        }
+
         (function () {
             const root = document.documentElement;
             document.getElementById('theme-toggle').addEventListener('click', () => {
@@ -435,3 +602,4 @@ footer{background:#0a1533;color:#c6d1ee;border:0;padding-block:34px}
     </script>
 </body>
 </html>
+```[cite: 2]
