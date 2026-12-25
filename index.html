@@ -376,11 +376,11 @@ footer{background:#0a1533;color:#c6d1ee;border:0;padding-block:34px}
                 </div>
             </div>
 
-            <!-- تبويب 4: إدارة وترتيب المحتوى -->
+            <!-- تبويب 4: إدارة وحذف المحتوى -->
             <div id="admin-tab-manage" class="admin-tab-pane hidden">
                 <div class="admin-card-pro">
-                    <h3>🗂️ إدارة وترتيب المحتوى المرفوع</h3>
-                    <label>اختر المادة لعرض وإدارة وترتيب ملفاتها وامتحاناتها:</label>
+                    <h3>🗂️ إدارة المحتوى المرفوع</h3>
+                    <label>اختر المادة لعرض وإدارة ملفاتها وامتحاناتها:</label>
                     <select id="admin-manage-subject" onchange="loadAdminItems()"></select>
                     <div id="admin-items-list" style="margin-top:16px;"></div>
                 </div>
@@ -417,7 +417,7 @@ footer{background:#0a1533;color:#c6d1ee;border:0;padding-block:34px}
 
     <script src="app.js"></script>
 
-    <!-- دوال لوحة الأدمن الجديدة + تغيير الترتيب + الوضع الليلي وشريط تقدم الامتحان -->
+    <!-- دوال لوحة الأدمن الجديدة + الوضع الليلي وشريط تقدم الامتحان -->
     <script>
         function switchAdminTab(tabName, btnEl) {
             document.querySelectorAll('.admin-tab-pane').forEach(p => p.classList.add('hidden'));
@@ -463,51 +463,6 @@ footer{background:#0a1533;color:#c6d1ee;border:0;padding-block:34px}
                 msg.textContent = `❌ خطأ في الكود: ${e.message}`;
                 msg.style.color = 'var(--danger)';
             }
-        }
-
-        // === دوال تغيير ترتيب المحتوى المرفوع ===
-        async function updateItemOrder(tableName, itemId, newOrder) {
-            const orderNum = parseInt(newOrder, 10);
-            if (isNaN(orderNum) || orderNum < 1) {
-                alert('يرجى إدخال رقم صحيح أكبر من 0');
-                return;
-            }
-            const client = (typeof supabaseClient !== 'undefined') ? supabaseClient : (typeof _supabase !== 'undefined' ? _supabase : window.supabaseClient);
-            if (!client) {
-                alert('تعذر العثور على اتصال Supabase.');
-                return;
-            }
-            const { error } = await client
-                .from(tableName)
-                .update({ sort_order: orderNum })
-                .eq('id', itemId);
-
-            if (error) {
-                console.error(error);
-                alert('حدث خطأ أثناء تحديث الترتيب: ' + error.message);
-                return;
-            }
-            if (typeof loadAdminItems === 'function') loadAdminItems();
-        }
-
-        async function moveItemOrder(tableName, itemId, currentOrder, direction) {
-            const newOrder = Math.max(1, (parseInt(currentOrder, 10) || 1) + direction);
-            await updateItemOrder(tableName, itemId, newOrder);
-        }
-
-        function createOrderControlsHTML(tableName, itemId, currentOrder) {
-            const order = parseInt(currentOrder, 10) || 1;
-            return `
-                <div class="order-controls" style="display:flex; align-items:center; gap:4px; margin-inline-end:8px;">
-                    <button type="button" class="btn-outline" style="min-height:34px; padding:2px 8px;" 
-                        onclick="moveItemOrder('${tableName}', ${itemId}, ${order}, -1)" title="رفع لفوق">▲</button>
-                    <input type="number" min="1" value="${order}" 
-                        style="width:54px; min-height:34px; padding:2px 6px; text-align:center;"
-                        onchange="updateItemOrder('${tableName}', ${itemId}, this.value)" title="رقم الترتيب">
-                    <button type="button" class="btn-outline" style="min-height:34px; padding:2px 8px;" 
-                        onclick="moveItemOrder('${tableName}', ${itemId}, ${order}, 1)" title="إنزال لتحت">▼</button>
-                </div>
-            `;
         }
 
         (function () {
@@ -602,4 +557,3 @@ footer{background:#0a1533;color:#c6d1ee;border:0;padding-block:34px}
     </script>
 </body>
 </html>
-```[cite: 2]
