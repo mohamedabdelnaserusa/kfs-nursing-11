@@ -209,7 +209,6 @@ async function loadSubjectData(subjectId) {
     if (currentExamsList.length === 0) {
         examsContainer.innerHTML = '<div class="item-row">لا توجد امتحانات تفاعلية مضافة لهذه المادة حتى الآن.</div>';
     } else {
-        // زرار الامتحان الشامل لو المادة فيها أكتر من امتحان
         if (currentExamsList.length > 1) {
             const totalAllQuestions = currentExamsList.reduce((sum, ex) => sum + (ex.questions ? ex.questions.length : 0), 0);
             const fullKey = `batch11_prog_full_${subjectId}`;
@@ -726,10 +725,33 @@ async function loadAdminItems() {
     const list = document.getElementById('admin-items-list');
     list.innerHTML = 'جاري التحميل...';
 
+    const { data: reports } = await sb
+        .from('question_reports')
+        .select('*')
+        .order('created_at', { ascending: false });
+
     const { data: banks } = await sb.from('banks').select('*').eq('subject_id', subjectId);
     const { data: exams } = await sb.from('exams').select('*').eq('subject_id', subjectId);
 
     list.innerHTML = '';
+
+    // عرض بلاغات الأسئلة أولاً
+    if (reports && reports.length > 0) {
+        list.innerHTML += `<h4 style="margin:10px 0; color:var(--danger);">⚠️ بلاغات الأسئلة (${reports.length})</h4>`;
+        reports.forEach(r => {
+            list.innerHTML += `
+                <div class="item-row" style="border-inline-start-color: var(--danger);">
+                    <span style="direction:ltr; text-align:left;">
+                        <strong>${r.exam_title || ''}</strong><br>
+                        <small style="color:var(--text-muted);">${r.question_text || ''}</small><br>
+                        <strong style="color:var(--danger);">الملاحظة:</strong> ${r.note || ''}
+                    </span>
+                    <button class="btn-danger" onclick="deleteItem('question_reports', ${r.id})">تمت المراجعة (حذف)</button>
+                </div>
+            `;
+        });
+    }
+
     (banks || []).forEach(b => {
         const badge = b.bank_type === 'solved' 
             ? '<span class="badge-solved">محلول</span>' 
@@ -741,6 +763,7 @@ async function loadAdminItems() {
             </div>
         `;
     });
+
     (exams || []).forEach(e => {
         list.innerHTML += `
             <div class="item-row">
