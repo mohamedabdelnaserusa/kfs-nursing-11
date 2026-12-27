@@ -16,7 +16,12 @@ const subjects = [
 let currentSubject = null;
 let currentExamsList = [];
 let activeExam = null;
+let activeExamKey = null;
 let answeredState = {};
+let examTimerInterval = null;
+let examRemainingSeconds = 0;
+let timerRunning = false;
+let currentFilterMode = 'all';
 
 // --- دوال اللخبطة العشوائية (Fisher-Yates Shuffle) ---
 function shuffleArray(arr) {
@@ -30,10 +35,7 @@ function shuffleArray(arr) {
 
 function shuffleExamQuestions(questions) {
     return shuffleArray(questions).map((q) => {
-        // نسخ السؤال عشان الأصل ميتأثرش
         const cloned = JSON.parse(JSON.stringify(q));
-
-        // لو السؤال اختيار من متعدد فقط (MCQ) وأكتر من اختيارين
         if (cloned.type === 'mcq' && Array.isArray(cloned.options) && cloned.options.length > 2) {
             const hasFixedOption = cloned.options.some((opt) =>
                 /all of the above|none of the above|both [a-d] and [a-d]|all of these/i.test(String(opt))
@@ -50,6 +52,41 @@ function shuffleExamQuestions(questions) {
         }
         return cloned;
     });
+}
+
+// --- أدوات الحفظ التلقائي (Auto-Save) ---
+function saveExamProgress() {
+    if (!activeExamKey || !activeExam) return;
+    try {
+        localStorage.setItem(activeExamKey, JSON.stringify({
+            title: activeExam.title,
+            questions: activeExam.questions,
+            answeredState: answeredState,
+            remainingSeconds: examRemainingSeconds,
+            savedAt: Date.now()
+        }));
+    } catch (e) {}
+}
+
+function clearExamProgress(key) {
+    try { localStorage.removeItem(key || activeExamKey); } catch (e) {}
+}
+
+function getSavedProgress(key) {
+    try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+function stopExamTimer() {
+    if (examTimerInterval) {
+        clearInterval(examTimerInterval);
+        examTimerInterval = null;
+    }
+    timerRunning = false;
 }
 
 window.onload = () => {
@@ -73,6 +110,7 @@ window.onload = () => {
 };
 
 function hideAllViews() {
+    stopExamTimer();
     ['subjects-view', 'tabs-view', 'pdf-viewer-view', 'quiz-view', 'admin-panel'].forEach(id => {
         document.getElementById(id).classList.add('hidden');
     });
@@ -86,6 +124,7 @@ function showSubjects() {
 function backToTabs() {
     hideAllViews();
     document.getElementById('tabs-view').classList.remove('hidden');
+    if (currentSubject) loadSubjectData(currentSubject.id);
 }
 
 async function openSubject(sub) {
@@ -120,7 +159,7 @@ async function loadSubjectData(subjectId) {
     const unsolvedContainer = document.getElementById('unsolved-banks-list');
     const solvedContainer = document.getElementById('solved-banks-list');
     const examsContainer = document.getElementById('exams-list');
-    
+
     loader.classList.remove('hidden');
     unsolvedContainer.innerHTML = '';
     solvedContainer.innerHTML = '';
@@ -170,22 +209,34 @@ async function loadSubjectData(subjectId) {
     if (currentExamsList.length === 0) {
         examsContainer.innerHTML = '<div class="item-row">لا توجد امتحانات تفاعلية مضافة لهذه المادة حتى الآن.</div>';
     } else {
-        // لو فيه أكتر من امتحان في المادة، نعرض زرار تلقائي للامتحان الشامل
+        // زرار الامتحان الشامل لو المادة فيها أكتر من امتحان
         if (currentExamsList.length > 1) {
             const totalAllQuestions = currentExamsList.reduce((sum, ex) => sum + (ex.questions ? ex.questions.length : 0), 0);
+            const fullKey = `batch11_prog_full_${subjectId}`;
+            const savedFull = getSavedProgress(fullKey);
+            const resumeFullBtn = savedFull ? `<button class="btn-outline" onclick="resumeSavedExam('${fullKey}')">⏯️ استكمال (${Object.keys(savedFull.answeredState || {}).length}/${savedFull.questions.length})</button>` : '';
             examsContainer.innerHTML += `
                 <div class="item-row" style="border-inline-start-color: var(--primary);">
                     <span><strong>🔀 امتحان شامل (كل الأسئلة مخلوطة عشوائياً)</strong> (${totalAllQuestions} سؤال)</span>
-                    <button class="btn-primary" onclick="startFullCombinedExam()">ابدأ الامتحان الشامل</button>
+                    <div>
+                        ${resumeFullBtn}
+                        <button class="btn-primary" onclick="startFullCombinedExam()">ابدأ الامتحان الشامل</button>
+                    </div>
                 </div>
             `;
         }
 
         currentExamsList.forEach((ex, idx) => {
+            const progKey = `batch11_prog_${ex.id}`;
+            const saved = getSavedProgress(progKey);
+            const resumeBtn = saved ? `<button class="btn-outline" onclick="resumeSavedExam('${progKey}')">⏯️ استكمال (${Object.keys(saved.answeredState || {}).length}/${saved.questions.length})</button>` : '';
             examsContainer.innerHTML += `
                 <div class="item-row">
                     <span><strong>📝 ${ex.title}</strong> (${ex.questions.length} سؤال)</span>
-                    <button class="btn-primary" onclick="startExam(${idx})">ابدأ الامتحان</button>
+                    <div>
+                        ${resumeBtn}
+                        <button class="btn-primary" onclick="startExam(${idx})">ابدأ الامتحان</button>
+                    </div>
                 </div>
             `;
         });
@@ -200,39 +251,170 @@ function openPdf(title, url) {
     document.getElementById('pdf-frame').src = `https://docs.google.com/viewer?url=${encodeURIComponent(url)}&embedded=true`;
 }
 
-// --- تشغيل الامتحان الشامل (يجمع كل أسئلة المادة) ---
+// --- تشغيل الامتحان الشامل ---
 function startFullCombinedExam() {
     const allQuestions = currentExamsList.flatMap(ex => ex.questions || []);
+    const key = `batch11_prog_full_${currentSubject.id}`;
+    clearExamProgress(key);
     launchExam({
         title: `امتحان شامل — ${currentSubject ? currentSubject.name : ''}`,
         questions: shuffleExamQuestions(allQuestions)
-    });
+    }, key, {}, null);
 }
 
-// --- محرك الامتحانات الفوري الاحترافي ---
+// --- تشغيل امتحان عادي ---
 function startExam(idx) {
     const originalExam = currentExamsList[idx];
+    const key = `batch11_prog_${originalExam.id}`;
+    clearExamProgress(key);
     launchExam({
         title: originalExam.title,
         questions: shuffleExamQuestions(originalExam.questions || [])
+    }, key, {}, null);
+}
+
+// --- استكمال محاولة محفوظة ---
+function resumeSavedExam(key) {
+    const saved = getSavedProgress(key);
+    if (!saved) return;
+    launchExam({
+        title: saved.title,
+        questions: saved.questions
+    }, key, saved.answeredState || {}, saved.remainingSeconds);
+}
+
+// --- إعادة الأسئلة اللي الطالب غلط فيها فقط ---
+function retryWrongOnly() {
+    if (!activeExam) return;
+    const wrongQuestions = activeExam.questions.filter((_, idx) => answeredState[idx] === false);
+    if (wrongQuestions.length === 0) {
+        alert('ممتاز! مفيش أسئلة غلط عشان تعيدها.');
+        return;
+    }
+    launchExam({
+        title: `مراجعة الأخطاء — ${activeExam.title}`,
+        questions: shuffleExamQuestions(wrongQuestions)
+    }, null, {}, null);
+}
+
+function formatTimer(sec) {
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function toggleExamTimer() {
+    const btn = document.getElementById('timer-toggle-btn');
+    if (!btn) return;
+    if (timerRunning) {
+        stopExamTimer();
+        btn.textContent = `⏱️ ${formatTimer(examRemainingSeconds)} (متوقف)`;
+    } else {
+        timerRunning = true;
+        btn.textContent = `⏱️ ${formatTimer(examRemainingSeconds)}`;
+        examTimerInterval = setInterval(() => {
+            if (examRemainingSeconds <= 0) {
+                stopExamTimer();
+                btn.textContent = '⏱️ انتهى الوقت!';
+                showFinalSummary();
+                return;
+            }
+            examRemainingSeconds--;
+            btn.textContent = `⏱️ ${formatTimer(examRemainingSeconds)}`;
+            if (examRemainingSeconds % 10 === 0) saveExamProgress();
+        }, 1000);
+    }
+}
+
+function filterQuestions(mode) {
+    currentFilterMode = mode;
+    activeExam.questions.forEach((_, idx) => {
+        const card = document.getElementById(`q-card-${idx}`);
+        if (!card) return;
+        const st = answeredState[idx];
+        if (mode === 'all') {
+            card.classList.remove('hidden');
+        } else if (mode === 'unanswered') {
+            card.classList.toggle('hidden', st !== undefined);
+        } else if (mode === 'wrong') {
+            card.classList.toggle('hidden', st !== false);
+        }
     });
 }
 
-function launchExam(examObj) {
+function jumpToQuestion(qIdx) {
+    const card = document.getElementById(`q-card-${qIdx}`);
+    if (!card) return;
+    card.classList.remove('hidden');
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function toggleManualHint(qIdx) {
+    const hintBox = document.getElementById(`hint-${qIdx}`);
+    if (hintBox) hintBox.classList.toggle('hidden');
+}
+
+async function reportQuestionError(qIdx) {
+    if (!activeExam) return;
+    const q = activeExam.questions[qIdx];
+    const note = prompt(`إبلاغ عن خطأ في السؤال رقم ${qIdx + 1}:\nاكتب ملاحظتك باختصار (مثلاً: الإجابة الصح B مش A):`);
+    if (!note || !note.trim()) return;
+
+    const { error } = await sb.from('question_reports').insert([{
+        subject_id: currentSubject ? currentSubject.id : 'unknown',
+        exam_title: activeExam.title,
+        question_text: q.question,
+        note: note.trim()
+    }]);
+
+    if (error) {
+        alert('تعذر إرسال البلاغ حالياً. تأكد من إنشاء جدول question_reports في Supabase.');
+    } else {
+        alert('✅ تم إرسال البلاغ بنجاح لمراجعة الأدمن. شكراً ليك!');
+    }
+}
+
+// --- محرك الامتحانات الفوري الاحترافي ---
+function launchExam(examObj, storageKey, initialAnsweredState, savedSeconds) {
+    stopExamTimer();
     activeExam = examObj;
-    answeredState = {};
+    activeExamKey = storageKey;
+    answeredState = { ...initialAnsweredState };
+    currentFilterMode = 'all';
+
+    const total = activeExam.questions.length;
+    examRemainingSeconds = (typeof savedSeconds === 'number' && savedSeconds > 0) ? savedSeconds : (total * 60);
+
     hideAllViews();
-    
     const quizView = document.getElementById('quiz-view');
     quizView.classList.remove('hidden');
-    
-    const total = activeExam.questions.length;
+
+    let navButtonsHtml = '';
+    for (let i = 0; i < total; i++) {
+        const st = answeredState[i];
+        const bg = st === true ? 'background:var(--success);color:#fff;' : (st === false ? 'background:var(--danger);color:#fff;' : 'background:var(--soft);color:var(--text);');
+        navButtonsHtml += `<button type="button" id="q-nav-${i}" onclick="jumpToQuestion(${i})" style="min-width:34px;height:34px;border:0;border-radius:8px;font-weight:600;font-size:.8rem;cursor:pointer;${bg}">${i + 1}</button>`;
+    }
+
     quizView.innerHTML = `
-        <button class="back-btn" onclick="backToTabs()">← إنهاء والعودة</button>
+        <button class="back-btn" onclick="backToTabs()">← إنهاء والعودة (يتم الحفظ تلقائياً)</button>
         <div class="quiz-top-bar">
             <h3 class="quiz-heading">📝 ${activeExam.title}</h3>
-            <span class="live-score-badge" id="live-score">النتيجة المباشرة: 0 / ${total}</span>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <button type="button" id="timer-toggle-btn" class="admin-toggle-btn" style="min-height:36px;padding:4px 10px;background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.25);" onclick="toggleExamTimer()">⏱️ ${formatTimer(examRemainingSeconds)} (اضغط للتشغيل)</button>
+                <span class="live-score-badge" id="live-score">النتيجة المباشرة: 0 / ${total}</span>
+            </div>
         </div>
+
+        <div class="admin-card" style="margin-bottom:14px;padding:12px;">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+                <button type="button" class="btn-outline" style="min-height:34px;padding:4px 10px;font-size:.82rem;" onclick="filterQuestions('all')">الكل (${total})</button>
+                <button type="button" class="btn-outline" style="min-height:34px;padding:4px 10px;font-size:.82rem;" onclick="filterQuestions('unanswered')">غير المحلولة فقط</button>
+                <button type="button" class="btn-outline" style="min-height:34px;padding:4px 10px;font-size:.82rem;" onclick="filterQuestions('wrong')">الأخطاء فقط</button>
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;max-height:110px;overflow-y:auto;">${navButtonsHtml}</div>
+        </div>
+
         <div id="questions-container"></div>
         <button id="submit-exam-btn" class="btn-primary full-width" onclick="showFinalSummary()">عرض التقرير النهائي للنتيجة</button>
         <div id="exam-result" class="result-box hidden"></div>
@@ -242,11 +424,18 @@ function launchExam(examObj) {
 
     activeExam.questions.forEach((q, qIdx) => {
         const typeLabel = q.type === 'mcq' ? 'Multiple Choice' : (q.type === 'tf' ? 'True / False' : 'Matching');
-        let html = `<div class="question-card" id="q-card-${qIdx}">`;
+        const st = answeredState[qIdx];
+        const cardClass = st === true ? 'question-card correct-card' : (st === false ? 'question-card wrong-card' : 'question-card');
+
+        let html = `<div class="${cardClass}" id="q-card-${qIdx}">`;
         html += `
-            <div class="q-header">
+            <div class="q-header" style="flex-wrap:wrap;gap:6px;">
                 <span class="q-badge">${typeLabel}</span>
-                <span style="color:#64748b; font-size:0.85rem;">Question ${qIdx + 1} of ${total}</span>
+                <div style="display:flex;gap:6px;align-items:center;">
+                    <span style="color:#64748b; font-size:0.85rem;">Question ${qIdx + 1} of ${total}</span>
+                    <button type="button" onclick="toggleManualHint(${qIdx})" style="border:1px solid var(--line);background:var(--hint-bg);color:var(--hint);border-radius:8px;padding:2px 8px;font-size:.75rem;cursor:pointer;">💡 تلميح</button>
+                    <button type="button" onclick="reportQuestionError(${qIdx})" style="border:1px solid var(--line);background:var(--soft);color:var(--danger);border-radius:8px;padding:2px 8px;font-size:.75rem;cursor:pointer;">⚠️ إبلاغ</button>
+                </div>
             </div>
             <div class="question-text">${qIdx + 1}. ${q.question}</div>
         `;
@@ -254,8 +443,10 @@ function launchExam(examObj) {
         if (q.type === 'mcq' || q.type === 'tf') {
             html += `<div id="opts-group-${qIdx}">`;
             q.options.forEach((opt, oIdx) => {
+                const disabledCls = st !== undefined ? 'disabled-opt' : '';
+                const correctCls = (st !== undefined && oIdx === q.answer) ? 'opt-correct' : '';
                 html += `
-                    <label class="option-label" id="opt-label-${qIdx}-${oIdx}" onclick="checkInstantOption(${qIdx}, ${oIdx})">
+                    <label class="option-label ${disabledCls} ${correctCls}" id="opt-label-${qIdx}-${oIdx}" onclick="checkInstantOption(${qIdx}, ${oIdx})">
                         <input type="radio" name="q_${qIdx}" value="${oIdx}"> <span>${opt}</span>
                     </label>
                 `;
@@ -276,15 +467,28 @@ function launchExam(examObj) {
             });
         }
 
-        html += `<div class="feedback-banner hidden" id="feedback-${qIdx}"></div>`;
-        html += `<div class="hint-box hidden" id="hint-${qIdx}">💡 <strong>Hint:</strong> ${q.hint || 'Review this concept in the question bank.'}</div>`;
+        const fbHidden = st === undefined ? 'hidden' : '';
+        const fbClass = st === true ? 'feedback-banner feedback-correct' : 'feedback-banner feedback-wrong';
+        const fbText = st === true ? '✅ Correct Answer! إجابة صحيحة' : (st === false ? `❌ Incorrect! الإجابة الصحيحة هي: (${q.options ? q.options[q.answer] : ''})` : '');
+
+        html += `<div class="${fbClass} ${fbHidden}" id="feedback-${qIdx}">${fbText}</div>`;
+        html += `<div class="hint-box ${st === false ? '' : 'hidden'}" id="hint-${qIdx}">💡 <strong>Hint:</strong> ${q.hint || 'Review this concept in the question bank.'}</div>`;
         html += `</div>`;
         container.innerHTML += html;
     });
+
+    updateLiveScore();
+}
+
+function updateNavButton(qIdx, isCorrect) {
+    const navBtn = document.getElementById(`q-nav-${qIdx}`);
+    if (!navBtn) return;
+    navBtn.style.background = isCorrect ? 'var(--success)' : 'var(--danger)';
+    navBtn.style.color = '#fff';
 }
 
 function checkInstantOption(qIdx, selectedIdx) {
-    if (answeredState[qIdx] !== undefined) return; // منع تغيير الإجابة بعد التصحيح الفوري
+    if (answeredState[qIdx] !== undefined) return;
 
     const q = activeExam.questions[qIdx];
     const isCorrect = (selectedIdx === q.answer);
@@ -294,7 +498,6 @@ function checkInstantOption(qIdx, selectedIdx) {
     const feedback = document.getElementById(`feedback-${qIdx}`);
     const hintBox = document.getElementById(`hint-${qIdx}`);
 
-    // تعطيل الخيارات وتلوين الصحيح والخاطئ
     q.options.forEach((_, oIdx) => {
         const lbl = document.getElementById(`opt-label-${qIdx}-${oIdx}`);
         lbl.classList.add('disabled-opt');
@@ -317,7 +520,9 @@ function checkInstantOption(qIdx, selectedIdx) {
         hintBox.classList.remove('hidden');
     }
 
+    updateNavButton(qIdx, isCorrect);
     updateLiveScore();
+    saveExamProgress();
 }
 
 function checkInstantMatching(qIdx) {
@@ -353,26 +558,36 @@ function checkInstantMatching(qIdx) {
         hintBox.classList.remove('hidden');
     }
 
+    updateNavButton(qIdx, allCorrect);
     updateLiveScore();
+    saveExamProgress();
 }
 
 function updateLiveScore() {
+    if (!activeExam) return;
     const total = activeExam.questions.length;
     const score = Object.values(answeredState).filter(v => v === true).length;
-    document.getElementById('live-score').textContent = `النتيجة المباشرة: ${score} / ${total}`;
+    const el = document.getElementById('live-score');
+    if (el) el.textContent = `النتيجة المباشرة: ${score} / ${total}`;
 }
 
 function showFinalSummary() {
     const total = activeExam.questions.length;
     const answeredCount = Object.keys(answeredState).length;
     const score = Object.values(answeredState).filter(v => v === true).length;
+    const wrongCount = Object.values(answeredState).filter(v => v === false).length;
     const percent = Math.round((score / total) * 100);
+
+    const retryBtn = wrongCount > 0
+        ? `<button type="button" class="btn-danger" style="margin-top:14px;" onclick="retryWrongOnly()">🔁 إعادة الأسئلة التي أخطأت فيها فقط (${wrongCount} سؤال)</button>`
+        : `<div style="color:var(--success);margin-top:10px;">🎉 ممتاز جداً! مفيش أي أخطاء!</div>`;
 
     const resultBox = document.getElementById('exam-result');
     resultBox.classList.remove('hidden');
     resultBox.innerHTML = `
         <div>تمت الإجابة على ${answeredCount} من أصل ${total} سؤال</div>
         <div style="color: var(--primary); margin-top: 8px; font-size: 1.5rem;">النتيجة النهائية: ${score} / ${total} (${percent}%)</div>
+        ${retryBtn}
     `;
     resultBox.scrollIntoView({ behavior: 'smooth' });
 }
@@ -543,3 +758,19 @@ async function deleteItem(table, id) {
     await sb.from(table).delete().eq('id', id);
     loadAdminItems();
 }
+```[cite: 3]
+
+---
+
+### ثانياً: خطوة واحدة صغيرة لتفعيل «بلاغات الأسئلة» في Supabase
+ادخل على **SQL Editor** في مشروعك على Supabase ونفّذ الأمر ده مرة واحدة (مش هيلمس أي جدول تاني):
+
+```sql
+create table if not exists question_reports (
+  id bigint generated by default as identity primary key,
+  subject_id text,
+  exam_title text,
+  question_text text,
+  note text,
+  created_at timestamp with time zone default now()
+);
