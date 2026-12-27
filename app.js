@@ -18,6 +18,40 @@ let currentExamsList = [];
 let activeExam = null;
 let answeredState = {};
 
+// --- دوال اللخبطة العشوائية (Fisher-Yates Shuffle) ---
+function shuffleArray(arr) {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+}
+
+function shuffleExamQuestions(questions) {
+    return shuffleArray(questions).map((q) => {
+        // نسخ السؤال عشان الأصل ميتأثرش
+        const cloned = JSON.parse(JSON.stringify(q));
+
+        // لو السؤال اختيار من متعدد فقط (MCQ) وأكتر من اختيارين
+        if (cloned.type === 'mcq' && Array.isArray(cloned.options) && cloned.options.length > 2) {
+            const hasFixedOption = cloned.options.some((opt) =>
+                /all of the above|none of the above|both [a-d] and [a-d]|all of these/i.test(String(opt))
+            );
+            if (!hasFixedOption) {
+                const correctText = cloned.options[cloned.answer];
+                const newOptions = shuffleArray(cloned.options);
+                const newAnswerIndex = newOptions.indexOf(correctText);
+                if (newAnswerIndex !== -1) {
+                    cloned.options = newOptions;
+                    cloned.answer = newAnswerIndex;
+                }
+            }
+        }
+        return cloned;
+    });
+}
+
 window.onload = () => {
     const grid = document.getElementById('subjects-grid');
     const bankSel = document.getElementById('admin-bank-subject');
@@ -136,6 +170,17 @@ async function loadSubjectData(subjectId) {
     if (currentExamsList.length === 0) {
         examsContainer.innerHTML = '<div class="item-row">لا توجد امتحانات تفاعلية مضافة لهذه المادة حتى الآن.</div>';
     } else {
+        // لو فيه أكتر من امتحان في المادة، نعرض زرار تلقائي للامتحان الشامل
+        if (currentExamsList.length > 1) {
+            const totalAllQuestions = currentExamsList.reduce((sum, ex) => sum + (ex.questions ? ex.questions.length : 0), 0);
+            examsContainer.innerHTML += `
+                <div class="item-row" style="border-inline-start-color: var(--primary);">
+                    <span><strong>🔀 امتحان شامل (كل الأسئلة مخلوطة عشوائياً)</strong> (${totalAllQuestions} سؤال)</span>
+                    <button class="btn-primary" onclick="startFullCombinedExam()">ابدأ الامتحان الشامل</button>
+                </div>
+            `;
+        }
+
         currentExamsList.forEach((ex, idx) => {
             examsContainer.innerHTML += `
                 <div class="item-row">
@@ -155,9 +200,26 @@ function openPdf(title, url) {
     document.getElementById('pdf-frame').src = `https://docs.google.com/viewer?url=${encodeURIComponent(url)}&embedded=true`;
 }
 
+// --- تشغيل الامتحان الشامل (يجمع كل أسئلة المادة) ---
+function startFullCombinedExam() {
+    const allQuestions = currentExamsList.flatMap(ex => ex.questions || []);
+    launchExam({
+        title: `امتحان شامل — ${currentSubject ? currentSubject.name : ''}`,
+        questions: shuffleExamQuestions(allQuestions)
+    });
+}
+
 // --- محرك الامتحانات الفوري الاحترافي ---
 function startExam(idx) {
-    activeExam = currentExamsList[idx];
+    const originalExam = currentExamsList[idx];
+    launchExam({
+        title: originalExam.title,
+        questions: shuffleExamQuestions(originalExam.questions || [])
+    });
+}
+
+function launchExam(examObj) {
+    activeExam = examObj;
     answeredState = {};
     hideAllViews();
     
