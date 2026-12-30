@@ -142,6 +142,7 @@ function switchTab(tab) {
     document.getElementById('unsolved-banks-list').classList.add('hidden');
     document.getElementById('solved-banks-list').classList.add('hidden');
     document.getElementById('exams-list').classList.add('hidden');
+    document.getElementById('notes-list').classList.add('hidden');
 
     if (tab === 'unsolved') {
         document.getElementById('tab-unsolved').classList.add('active');
@@ -149,6 +150,9 @@ function switchTab(tab) {
     } else if (tab === 'solved') {
         document.getElementById('tab-solved').classList.add('active');
         document.getElementById('solved-banks-list').classList.remove('hidden');
+    } else if (tab === 'notes') {
+        document.getElementById('tab-notes').classList.add('active');
+        document.getElementById('notes-list').classList.remove('hidden');
     } else {
         document.getElementById('tab-exams').classList.add('active');
         document.getElementById('exams-list').classList.remove('hidden');
@@ -160,11 +164,13 @@ async function loadSubjectData(subjectId) {
     const unsolvedContainer = document.getElementById('unsolved-banks-list');
     const solvedContainer = document.getElementById('solved-banks-list');
     const examsContainer = document.getElementById('exams-list');
+    const notesContainer = document.getElementById('notes-list');
 
     loader.classList.remove('hidden');
     unsolvedContainer.innerHTML = '';
     solvedContainer.innerHTML = '';
     examsContainer.innerHTML = '';
+    notesContainer.innerHTML = '';
 
     // إرسال الطلبين معاً في نفس اللحظة لتسريع التحميل
     const [{ data: banks }, { data: exams }] = await Promise.all([
@@ -175,8 +181,9 @@ async function loadSubjectData(subjectId) {
     loader.classList.add('hidden');
     currentExamsList = exams || [];
 
-    const unsolvedBanks = (banks || []).filter(b => b.bank_type !== 'solved');
+    const unsolvedBanks = (banks || []).filter(b => b.bank_type !== 'solved' && b.bank_type !== 'notes');
     const solvedBanks = (banks || []).filter(b => b.bank_type === 'solved');
+    const notesBooks = (banks || []).filter(b => b.bank_type === 'notes');
 
     if (unsolvedBanks.length === 0) {
         unsolvedContainer.innerHTML = '<div class="item-row">لا توجد بنوك أسئلة غير محلولة مضافة لهذه المادة حتى الآن.</div>';
@@ -198,6 +205,20 @@ async function loadSubjectData(subjectId) {
         solvedContainer.innerHTML = solvedBanks.map(b => `
             <div class="item-row">
                 <span><strong>✅ ${b.title}</strong></span>
+                <div>
+                    <a href="${b.pdf_url}" target="_blank" download class="btn-outline">تحميل PDF</a>
+                    <button class="btn-primary" onclick="openPdf('${b.title}', '${b.pdf_url}')">عرض الآن</button>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    if (notesBooks.length === 0) {
+        notesContainer.innerHTML = '<div class="item-row">لا توجد كتب أو ملخصات مضافة لهذه المادة حتى الآن.</div>';
+    } else {
+        notesContainer.innerHTML = notesBooks.map(b => `
+            <div class="item-row">
+                <span><strong>📚 ${b.title}</strong></span>
                 <div>
                     <a href="${b.pdf_url}" target="_blank" download class="btn-outline">تحميل PDF</a>
                     <button class="btn-primary" onclick="openPdf('${b.title}', '${b.pdf_url}')">عرض الآن</button>
@@ -384,7 +405,7 @@ async function reportQuestionError(qIdx) {
     }
 }
 
-// --- محرك الامتحانات الفوري الاحترافي (مُسرَّع) ---
+// --- محرك الامتحانات الفوري الاحترافي (مُسرَّع) ---
 function launchExam(examObj, storageKey, initialAnsweredState, savedSeconds) {
     stopExamTimer();
     activeExam = examObj;
@@ -764,12 +785,14 @@ async function loadAdminItems() {
     }
 
     (banks || []).forEach(b => {
-        const badge = b.bank_type === 'solved' 
-            ? '<span class="badge-solved">محلول</span>' 
-            : '<span class="badge-unsolved">غير محلول</span>';
+        const badge = b.bank_type === 'solved'
+            ? '<span class="badge-solved">محلول</span>'
+            : (b.bank_type === 'notes'
+                ? '<span class="badge-unsolved" style="color:var(--primary);">كتاب/ملخص</span>'
+                : '<span class="badge-unsolved">غير محلول</span>');
         html += `
             <div class="item-row">
-                <span>📄 ${badge} ${b.title}</span>
+                <span>${b.bank_type === 'notes' ? '📚' : '📄'} ${badge} ${b.title}</span>
                 <button class="btn-danger" onclick="deleteItem('banks', ${b.id})">حذف</button>
             </div>
         `;
