@@ -95,18 +95,19 @@ window.onload = () => {
     const examSel = document.getElementById('admin-exam-subject');
     const manageSel = document.getElementById('admin-manage-subject');
 
+    let optionsHtml = '';
     subjects.forEach(sub => {
         const div = document.createElement('div');
         div.className = 'card';
         div.textContent = sub.name;
         div.onclick = () => openSubject(sub);
         grid.appendChild(div);
-
-        const opt = `<option value="${sub.id}">${sub.name}</option>`;
-        bankSel.innerHTML += opt;
-        examSel.innerHTML += opt;
-        manageSel.innerHTML += opt;
+        optionsHtml += `<option value="${sub.id}">${sub.name}</option>`;
     });
+
+    bankSel.innerHTML = optionsHtml;
+    examSel.innerHTML = optionsHtml;
+    manageSel.innerHTML = optionsHtml;
 };
 
 function hideAllViews() {
@@ -165,8 +166,11 @@ async function loadSubjectData(subjectId) {
     solvedContainer.innerHTML = '';
     examsContainer.innerHTML = '';
 
-    const { data: banks } = await sb.from('banks').select('*').eq('subject_id', subjectId).order('id', { ascending: true });
-    const { data: exams } = await sb.from('exams').select('*').eq('subject_id', subjectId).order('id', { ascending: true });
+    // إرسال الطلبين معاً في نفس اللحظة لتسريع التحميل
+    const [{ data: banks }, { data: exams }] = await Promise.all([
+        sb.from('banks').select('*').eq('subject_id', subjectId).order('id', { ascending: true }),
+        sb.from('exams').select('*').eq('subject_id', subjectId).order('id', { ascending: true })
+    ]);
 
     loader.classList.add('hidden');
     currentExamsList = exams || [];
@@ -177,49 +181,47 @@ async function loadSubjectData(subjectId) {
     if (unsolvedBanks.length === 0) {
         unsolvedContainer.innerHTML = '<div class="item-row">لا توجد بنوك أسئلة غير محلولة مضافة لهذه المادة حتى الآن.</div>';
     } else {
-        unsolvedBanks.forEach(b => {
-            unsolvedContainer.innerHTML += `
-                <div class="item-row">
-                    <span><strong>📄 ${b.title}</strong></span>
-                    <div>
-                        <a href="${b.pdf_url}" target="_blank" download class="btn-outline">تحميل PDF</a>
-                        <button class="btn-primary" onclick="openPdf('${b.title}', '${b.pdf_url}')">عرض الآن</button>
-                    </div>
+        unsolvedContainer.innerHTML = unsolvedBanks.map(b => `
+            <div class="item-row">
+                <span><strong>📄 ${b.title}</strong></span>
+                <div>
+                    <a href="${b.pdf_url}" target="_blank" download class="btn-outline">تحميل PDF</a>
+                    <button class="btn-primary" onclick="openPdf('${b.title}', '${b.pdf_url}')">عرض الآن</button>
                 </div>
-            `;
-        });
+            </div>
+        `).join('');
     }
 
     if (solvedBanks.length === 0) {
         solvedContainer.innerHTML = '<div class="item-row">لا توجد بنوك أسئلة محلولة مضافة لهذه المادة حتى الآن.</div>';
     } else {
-        solvedBanks.forEach(b => {
-            solvedContainer.innerHTML += `
-                <div class="item-row">
-                    <span><strong>✅ ${b.title}</strong></span>
-                    <div>
-                        <a href="${b.pdf_url}" target="_blank" download class="btn-outline">تحميل PDF</a>
-                        <button class="btn-primary" onclick="openPdf('${b.title}', '${b.pdf_url}')">عرض الآن</button>
-                    </div>
+        solvedContainer.innerHTML = solvedBanks.map(b => `
+            <div class="item-row">
+                <span><strong>✅ ${b.title}</strong></span>
+                <div>
+                    <a href="${b.pdf_url}" target="_blank" download class="btn-outline">تحميل PDF</a>
+                    <button class="btn-primary" onclick="openPdf('${b.title}', '${b.pdf_url}')">عرض الآن</button>
                 </div>
-            `;
-        });
+            </div>
+        `).join('');
     }
 
     if (currentExamsList.length === 0) {
         examsContainer.innerHTML = '<div class="item-row">لا توجد امتحانات تفاعلية مضافة لهذه المادة حتى الآن.</div>';
     } else {
+        let examsHtml = '';
         if (currentExamsList.length > 1) {
             const totalAllQuestions = currentExamsList.reduce((sum, ex) => sum + (ex.questions ? ex.questions.length : 0), 0);
             const fullKey = `batch11_prog_full_${subjectId}`;
             const savedFull = getSavedProgress(fullKey);
             const resumeFullBtn = savedFull ? `<button class="btn-outline" onclick="resumeSavedExam('${fullKey}')">⏯️ استكمال (${Object.keys(savedFull.answeredState || {}).length}/${savedFull.questions.length})</button>` : '';
-            examsContainer.innerHTML += `
+            examsHtml += `
                 <div class="item-row" style="border-inline-start-color: var(--primary);">
-                    <span><strong>🔀 امتحان شامل (كل الأسئلة مخلوطة عشوائياً)</strong> (${totalAllQuestions} سؤال)</span>
+                    <span><strong>🔀 امتحان شامل (كل الأسئلة)</strong> (${totalAllQuestions} سؤال)</span>
                     <div>
                         ${resumeFullBtn}
-                        <button class="btn-primary" onclick="startFullCombinedExam()">ابدأ الامتحان الشامل</button>
+                        <button class="btn-outline" onclick="startFullCombinedExam(false)">🔢 مرتب</button>
+                        <button class="btn-primary" onclick="startFullCombinedExam(true)">🔀 عشوائي</button>
                     </div>
                 </div>
             `;
@@ -229,16 +231,18 @@ async function loadSubjectData(subjectId) {
             const progKey = `batch11_prog_${ex.id}`;
             const saved = getSavedProgress(progKey);
             const resumeBtn = saved ? `<button class="btn-outline" onclick="resumeSavedExam('${progKey}')">⏯️ استكمال (${Object.keys(saved.answeredState || {}).length}/${saved.questions.length})</button>` : '';
-            examsContainer.innerHTML += `
+            examsHtml += `
                 <div class="item-row">
                     <span><strong>📝 ${ex.title}</strong> (${ex.questions.length} سؤال)</span>
                     <div>
                         ${resumeBtn}
-                        <button class="btn-primary" onclick="startExam(${idx})">ابدأ الامتحان</button>
+                        <button class="btn-outline" onclick="startExam(${idx}, false)">🔢 مرتب</button>
+                        <button class="btn-primary" onclick="startExam(${idx}, true)">🔀 عشوائي</button>
                     </div>
                 </div>
             `;
         });
+        examsContainer.innerHTML = examsHtml;
     }
 }
 
@@ -250,25 +254,32 @@ function openPdf(title, url) {
     document.getElementById('pdf-frame').src = `https://docs.google.com/viewer?url=${encodeURIComponent(url)}&embedded=true`;
 }
 
-// --- تشغيل الامتحان الشامل ---
-function startFullCombinedExam() {
+// --- تشغيل الامتحان الشامل (مرتب أو عشوائي) ---
+function startFullCombinedExam(shouldShuffle = true) {
     const allQuestions = currentExamsList.flatMap(ex => ex.questions || []);
     const key = `batch11_prog_full_${currentSubject.id}`;
     clearExamProgress(key);
+    const preparedQuestions = shouldShuffle
+        ? shuffleExamQuestions(allQuestions)
+        : JSON.parse(JSON.stringify(allQuestions));
     launchExam({
-        title: `امتحان شامل — ${currentSubject ? currentSubject.name : ''}`,
-        questions: shuffleExamQuestions(allQuestions)
+        title: `امتحان شامل (${shouldShuffle ? 'عشوائي' : 'مرتب'}) — ${currentSubject ? currentSubject.name : ''}`,
+        questions: preparedQuestions
     }, key, {}, null);
 }
 
-// --- تشغيل امتحان عادي ---
-function startExam(idx) {
+// --- تشغيل امتحان عادي (مرتب أو عشوائي) ---
+function startExam(idx, shouldShuffle = true) {
     const originalExam = currentExamsList[idx];
     const key = `batch11_prog_${originalExam.id}`;
     clearExamProgress(key);
+    const rawQuestions = originalExam.questions || [];
+    const preparedQuestions = shouldShuffle
+        ? shuffleExamQuestions(rawQuestions)
+        : JSON.parse(JSON.stringify(rawQuestions));
     launchExam({
-        title: originalExam.title,
-        questions: shuffleExamQuestions(originalExam.questions || [])
+        title: `${originalExam.title} (${shouldShuffle ? 'عشوائي' : 'مرتب'})`,
+        questions: preparedQuestions
     }, key, {}, null);
 }
 
@@ -373,7 +384,7 @@ async function reportQuestionError(qIdx) {
     }
 }
 
-// --- محرك الامتحانات الفوري الاحترافي ---
+// --- محرك الامتحانات الفوري الاحترافي (مُسرَّع) ---
 function launchExam(examObj, storageKey, initialAnsweredState, savedSeconds) {
     stopExamTimer();
     activeExam = examObj;
@@ -420,14 +431,15 @@ function launchExam(examObj, storageKey, initialAnsweredState, savedSeconds) {
     `;
 
     const container = document.getElementById('questions-container');
+    let allQuestionsHtml = '';
 
     activeExam.questions.forEach((q, qIdx) => {
         const typeLabel = q.type === 'mcq' ? 'Multiple Choice' : (q.type === 'tf' ? 'True / False' : 'Matching');
         const st = answeredState[qIdx];
         const cardClass = st === true ? 'question-card correct-card' : (st === false ? 'question-card wrong-card' : 'question-card');
 
-        let html = `<div class="${cardClass}" id="q-card-${qIdx}">`;
-        html += `
+        allQuestionsHtml += `<div class="${cardClass}" id="q-card-${qIdx}">`;
+        allQuestionsHtml += `
             <div class="q-header" style="flex-wrap:wrap;gap:6px;">
                 <span class="q-badge">${typeLabel}</span>
                 <div style="display:flex;gap:6px;align-items:center;">
@@ -440,24 +452,24 @@ function launchExam(examObj, storageKey, initialAnsweredState, savedSeconds) {
         `;
 
         if (q.type === 'mcq' || q.type === 'tf') {
-            html += `<div id="opts-group-${qIdx}">`;
+            allQuestionsHtml += `<div id="opts-group-${qIdx}">`;
             q.options.forEach((opt, oIdx) => {
                 const disabledCls = st !== undefined ? 'disabled-opt' : '';
                 const correctCls = (st !== undefined && oIdx === q.answer) ? 'opt-correct' : '';
-                html += `
+                allQuestionsHtml += `
                     <label class="option-label ${disabledCls} ${correctCls}" id="opt-label-${qIdx}-${oIdx}" onclick="checkInstantOption(${qIdx}, ${oIdx})">
                         <input type="radio" name="q_${qIdx}" value="${oIdx}"> <span>${opt}</span>
                     </label>
                 `;
             });
-            html += `</div>`;
+            allQuestionsHtml += `</div>`;
         } else if (q.type === 'matching') {
             q.pairs.forEach((pair, pIdx) => {
                 let optionsHtml = `<option value="">-- Select Match --</option>`;
                 q.choices.forEach((ch, cIdx) => {
                     optionsHtml += `<option value="${cIdx}">${ch}</option>`;
                 });
-                html += `
+                allQuestionsHtml += `
                     <div class="matching-row">
                         <span><strong>${pair.left}</strong></span>
                         <select id="match_${qIdx}_${pIdx}" onchange="checkInstantMatching(${qIdx})">${optionsHtml}</select>
@@ -470,12 +482,13 @@ function launchExam(examObj, storageKey, initialAnsweredState, savedSeconds) {
         const fbClass = st === true ? 'feedback-banner feedback-correct' : 'feedback-banner feedback-wrong';
         const fbText = st === true ? '✅ Correct Answer! إجابة صحيحة' : (st === false ? `❌ Incorrect! الإجابة الصحيحة هي: (${q.options ? q.options[q.answer] : ''})` : '');
 
-        html += `<div class="${fbClass} ${fbHidden}" id="feedback-${qIdx}">${fbText}</div>`;
-        html += `<div class="hint-box ${st === false ? '' : 'hidden'}" id="hint-${qIdx}">💡 <strong>Hint:</strong> ${q.hint || 'Review this concept in the question bank.'}</div>`;
-        html += `</div>`;
-        container.innerHTML += html;
+        allQuestionsHtml += `<div class="${fbClass} ${fbHidden}" id="feedback-${qIdx}">${fbText}</div>`;
+        allQuestionsHtml += `<div class="hint-box ${st === false ? '' : 'hidden'}" id="hint-${qIdx}">💡 <strong>Hint:</strong> ${q.hint || 'Review this concept in the question bank.'}</div>`;
+        allQuestionsHtml += `</div>`;
     });
 
+    // رسم كل الأسئلة في الصفحة مرة واحدة لتسريع الأداء
+    container.innerHTML = allQuestionsHtml;
     updateLiveScore();
 }
 
@@ -725,21 +738,19 @@ async function loadAdminItems() {
     const list = document.getElementById('admin-items-list');
     list.innerHTML = 'جاري التحميل...';
 
-    const { data: reports } = await sb
-        .from('question_reports')
-        .select('*')
-        .order('created_at', { ascending: false });
+    const [{ data: reports }, { data: banks }, { data: exams }] = await Promise.all([
+        sb.from('question_reports').select('*').order('created_at', { ascending: false }),
+        sb.from('banks').select('*').eq('subject_id', subjectId),
+        sb.from('exams').select('*').eq('subject_id', subjectId)
+    ]);
 
-    const { data: banks } = await sb.from('banks').select('*').eq('subject_id', subjectId);
-    const { data: exams } = await sb.from('exams').select('*').eq('subject_id', subjectId);
-
-    list.innerHTML = '';
+    let html = '';
 
     // عرض بلاغات الأسئلة أولاً
     if (reports && reports.length > 0) {
-        list.innerHTML += `<h4 style="margin:10px 0; color:var(--danger);">⚠️ بلاغات الأسئلة (${reports.length})</h4>`;
+        html += `<h4 style="margin:10px 0; color:var(--danger);">⚠️ بلاغات الأسئلة (${reports.length})</h4>`;
         reports.forEach(r => {
-            list.innerHTML += `
+            html += `
                 <div class="item-row" style="border-inline-start-color: var(--danger);">
                     <span style="direction:ltr; text-align:left;">
                         <strong>${r.exam_title || ''}</strong><br>
@@ -756,7 +767,7 @@ async function loadAdminItems() {
         const badge = b.bank_type === 'solved' 
             ? '<span class="badge-solved">محلول</span>' 
             : '<span class="badge-unsolved">غير محلول</span>';
-        list.innerHTML += `
+        html += `
             <div class="item-row">
                 <span>📄 ${badge} ${b.title}</span>
                 <button class="btn-danger" onclick="deleteItem('banks', ${b.id})">حذف</button>
@@ -765,7 +776,7 @@ async function loadAdminItems() {
     });
 
     (exams || []).forEach(e => {
-        list.innerHTML += `
+        html += `
             <div class="item-row">
                 <span>📝 امتحان تفاعلي: ${e.title}</span>
                 <button class="btn-danger" onclick="deleteItem('exams', ${e.id})">حذف</button>
@@ -773,7 +784,7 @@ async function loadAdminItems() {
         `;
     });
 
-    if (list.innerHTML === '') list.innerHTML = '<p>لا يوجد محتوى مضاف لهذه المادة بعد.</p>';
+    list.innerHTML = html || '<p>لا يوجد محتوى مضاف لهذه المادة بعد.</p>';
 }
 
 async function deleteItem(table, id) {
