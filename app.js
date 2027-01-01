@@ -187,8 +187,8 @@ async function loadSubjectData(subjectId) {
     loader.classList.add('hidden');
     const allExams = exams || [];
 
-    // الامتحانات اللي تظهر في القائمة (للأدمن: الكل، للطالب: المفتوحة فقط)
-    currentExamsList = allExams.filter(ex => isAdmin || ex.is_published !== false);
+    // عرض كل الامتحانات في القائمة (المفتوحة والمغلقة)
+    currentExamsList = allExams;
 
     // الأسئلة اللي تدخل في "امتحان شامل (كل الأسئلة)" (المفعّل لها include_in_all فقط)
     const randomPoolExams = allExams.filter(ex => ex.include_in_all !== false);
@@ -261,17 +261,29 @@ async function loadSubjectData(subjectId) {
         }
 
         currentExamsList.forEach((ex, idx) => {
+            const isLockedForStudent = !isAdmin && ex.is_published === false;
             const progKey = `batch11_prog_${ex.id}`;
             const saved = getSavedProgress(progKey);
-            const resumeBtn = saved ? `<button class="btn-outline" onclick="resumeSavedExam('${progKey}')">⏯️ استكمال (${Object.keys(saved.answeredState || {}).length}/${saved.questions.length})</button>` : '';
-            const lockedBadge = ex.is_published === false ? '<span class="badge-unsolved" style="color:var(--danger);border:1px solid var(--danger);">🔒 مغلق</span>' : '';
+            const resumeBtn = (!isLockedForStudent && saved)
+                ? `<button class="btn-outline" onclick="resumeSavedExam('${progKey}')">⏯️ استكمال (${Object.keys(saved.answeredState || {}).length}/${saved.questions.length})</button>`
+                : '';
+            const lockedBadge = ex.is_published === false
+                ? '<span class="badge-unsolved" style="color:var(--danger);border:1px solid var(--danger);">🔒 مغلق</span>'
+                : '';
+
+            const actionBtns = isLockedForStudent
+                ? `<button class="btn-outline" style="opacity:.7;color:var(--danger);border-color:var(--danger);" onclick="alert('🔒 هذا الامتحان مغلق حالياً')">🔒 مغلق</button>`
+                : `
+                    ${resumeBtn}
+                    <button class="btn-outline" onclick="startExam(${idx}, false)">🔢 مرتب</button>
+                    <button class="btn-primary" onclick="startExam(${idx}, true)">🔀 عشوائي</button>
+                `;
+
             examsHtml += `
                 <div class="item-row">
                     <span><strong>📝 ${ex.title}</strong> ${lockedBadge} (${ex.questions ? ex.questions.length : 0} سؤال)</span>
                     <div>
-                        ${resumeBtn}
-                        <button class="btn-outline" onclick="startExam(${idx}, false)">🔢 مرتب</button>
-                        <button class="btn-primary" onclick="startExam(${idx}, true)">🔀 عشوائي</button>
+                        ${actionBtns}
                     </div>
                 </div>
             `;
@@ -302,8 +314,14 @@ function startFullCombinedExam(shouldShuffle = true) {
 }
 
 // --- تشغيل امتحان عادي (مرتب أو عشوائي) ---
-function startExam(idx, shouldShuffle = true) {
+async function startExam(idx, shouldShuffle = true) {
     const originalExam = currentExamsList[idx];
+    const isAdmin = await isAdminLoggedIn();
+    if (!isAdmin && originalExam.is_published === false) {
+        alert('🔒 هذا الامتحان مغلق حالياً');
+        return;
+    }
+
     const key = `batch11_prog_${originalExam.id}`;
     clearExamProgress(key);
     const rawQuestions = originalExam.questions || [];
