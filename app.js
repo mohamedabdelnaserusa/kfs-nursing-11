@@ -15,6 +15,7 @@ const subjects = [
 
 let currentSubject = null;
 let currentExamsList = [];
+let currentCombinedQuestions = [];
 let activeExam = null;
 let activeExamKey = null;
 let answeredState = {};
@@ -87,6 +88,11 @@ function stopExamTimer() {
         examTimerInterval = null;
     }
     timerRunning = false;
+}
+
+async function isAdminLoggedIn() {
+    const { data: { session } } = await sb.auth.getSession();
+    return !!session;
 }
 
 window.onload = () => {
@@ -172,14 +178,21 @@ async function loadSubjectData(subjectId) {
     examsContainer.innerHTML = '';
     notesContainer.innerHTML = '';
 
-    // إرسال الطلبين معاً في نفس اللحظة لتسريع التحميل
-    const [{ data: banks }, { data: exams }] = await Promise.all([
+    const [isAdmin, { data: banks }, { data: exams }] = await Promise.all([
+        isAdminLoggedIn(),
         sb.from('banks').select('*').eq('subject_id', subjectId).order('id', { ascending: true }),
         sb.from('exams').select('*').eq('subject_id', subjectId).order('id', { ascending: true })
     ]);
 
     loader.classList.add('hidden');
-    currentExamsList = exams || [];
+    const allExams = exams || [];
+
+    // الامتحانات اللي تظهر في القائمة (للأدمن: الكل، للطالب: المفتوحة فقط)
+    currentExamsList = allExams.filter(ex => isAdmin || ex.is_published !== false);
+
+    // الأسئلة اللي تدخل في "امتحان شامل (كل الأسئلة)" (المفعّل لها include_in_all فقط)
+    const randomPoolExams = allExams.filter(ex => ex.include_in_all !== false);
+    currentCombinedQuestions = randomPoolExams.flatMap(ex => ex.questions || []);
 
     const unsolvedBanks = (banks || []).filter(b => b.bank_type !== 'solved' && b.bank_type !== 'notes');
     const solvedBanks = (banks || []).filter(b => b.bank_type === 'solved');
@@ -227,18 +240,17 @@ async function loadSubjectData(subjectId) {
         `).join('');
     }
 
-    if (currentExamsList.length === 0) {
+    if (currentExamsList.length === 0 && currentCombinedQuestions.length === 0) {
         examsContainer.innerHTML = '<div class="item-row">لا توجد امتحانات تفاعلية مضافة لهذه المادة حتى الآن.</div>';
     } else {
         let examsHtml = '';
-        if (currentExamsList.length > 1) {
-            const totalAllQuestions = currentExamsList.reduce((sum, ex) => sum + (ex.questions ? ex.questions.length : 0), 0);
+        if (currentCombinedQuestions.length > 0 && randomPoolExams.length > 1) {
             const fullKey = `batch11_prog_full_${subjectId}`;
             const savedFull = getSavedProgress(fullKey);
             const resumeFullBtn = savedFull ? `<button class="btn-outline" onclick="resumeSavedExam('${fullKey}')">⏯️ استكمال (${Object.keys(savedFull.answeredState || {}).length}/${savedFull.questions.length})</button>` : '';
             examsHtml += `
                 <div class="item-row" style="border-inline-start-color: var(--primary);">
-                    <span><strong>🔀 امتحان شامل (كل الأسئلة)</strong> (${totalAllQuestions} سؤال)</span>
+                    <span><strong>🔀 امتحان شامل (كل الأسئلة)</strong> (${currentCombinedQuestions.length} سؤال)</span>
                     <div>
                         ${resumeFullBtn}
                         <button class="btn-outline" onclick="startFullCombinedExam(false)">🔢 مرتب</button>
@@ -252,9 +264,10 @@ async function loadSubjectData(subjectId) {
             const progKey = `batch11_prog_${ex.id}`;
             const saved = getSavedProgress(progKey);
             const resumeBtn = saved ? `<button class="btn-outline" onclick="resumeSavedExam('${progKey}')">⏯️ استكمال (${Object.keys(saved.answeredState || {}).length}/${saved.questions.length})</button>` : '';
+            const lockedBadge = ex.is_published === false ? '<span class="badge-unsolved" style="color:var(--danger);border:1px solid var(--danger);">🔒 مغلق</span>' : '';
             examsHtml += `
                 <div class="item-row">
-                    <span><strong>📝 ${ex.title}</strong> (${ex.questions.length} سؤال)</span>
+                    <span><strong>📝 ${ex.title}</strong> ${lockedBadge} (${ex.questions ? ex.questions.length : 0} سؤال)</span>
                     <div>
                         ${resumeBtn}
                         <button class="btn-outline" onclick="startExam(${idx}, false)">🔢 مرتب</button>
@@ -277,12 +290,11 @@ function openPdf(title, url) {
 
 // --- تشغيل الامتحان الشامل (مرتب أو عشوائي) ---
 function startFullCombinedExam(shouldShuffle = true) {
-    const allQuestions = currentExamsList.flatMap(ex => ex.questions || []);
     const key = `batch11_prog_full_${currentSubject.id}`;
     clearExamProgress(key);
     const preparedQuestions = shouldShuffle
-        ? shuffleExamQuestions(allQuestions)
-        : JSON.parse(JSON.stringify(allQuestions));
+        ? shuffleExamQuestions(currentCombinedQuestions)
+        : JSON.parse(JSON.stringify(currentCombinedQuestions));
     launchExam({
         title: `امتحان شامل (${shouldShuffle ? 'عشوائي' : 'مرتب'}) — ${currentSubject ? currentSubject.name : ''}`,
         questions: preparedQuestions
@@ -504,11 +516,10 @@ function launchExam(examObj, storageKey, initialAnsweredState, savedSeconds) {
         const fbText = st === true ? '✅ Correct Answer! إجابة صحيحة' : (st === false ? `❌ Incorrect! الإجابة الصحيحة هي: (${q.options ? q.options[q.answer] : ''})` : '');
 
         allQuestionsHtml += `<div class="${fbClass} ${fbHidden}" id="feedback-${qIdx}">${fbText}</div>`;
-        allQuestionsHtml += `<div class="hint-box ${st === false ? '' : 'hidden'}" id="hint-${qIdx}">💡 <strong>Hint:</strong> ${q.hint || 'Review this concept in the question bank.'}</div>`;
+        allQuestionsHtml += `<div class="hint-box ${st === false ? '' : 'hidden'}" id="hint-${qIdx}" dir="rtl" style="white-space:pre-line;text-align:right;">💡 <strong>Hint:</strong> ${q.hint || 'Review this concept in the question bank.'}</div>`;
         allQuestionsHtml += `</div>`;
     });
 
-    // رسم كل الأسئلة في الصفحة مرة واحدة لتسريع الأداء
     container.innerHTML = allQuestionsHtml;
     updateLiveScore();
 }
@@ -738,7 +749,13 @@ async function uploadExam() {
     btn.textContent = 'جاري الحفظ...';
 
     const { error } = await sb.from('exams').insert([
-        { subject_id: subjectId, title: title, questions: parsedQuestions }
+        {
+            subject_id: subjectId,
+            title: title,
+            questions: parsedQuestions,
+            is_published: false,
+            include_in_all: false
+        }
     ]);
 
     btn.disabled = false;
@@ -747,11 +764,20 @@ async function uploadExam() {
     if (error) {
         alert('خطأ أثناء حفظ الامتحان: ' + error.message);
     } else {
-        alert('تم نشر الامتحان بنجاح!');
+        alert('تم حفظ الامتحان بنجاح (مغلق ومخفي عن العشوائي افتراضيًا — افتحه من تبويب إدارة المحتوى وقت ما تحب).');
         document.getElementById('admin-exam-title').value = '';
         document.getElementById('admin-exam-json').value = '';
         loadAdminItems();
     }
+}
+
+async function toggleExamFlag(examId, field, newValue) {
+    const { error } = await sb.from('exams').update({ [field]: newValue }).eq('id', examId);
+    if (error) {
+        alert('تعذر تحديث حالة الامتحان: ' + error.message);
+        return;
+    }
+    loadAdminItems();
 }
 
 async function loadAdminItems() {
@@ -762,12 +788,11 @@ async function loadAdminItems() {
     const [{ data: reports }, { data: banks }, { data: exams }] = await Promise.all([
         sb.from('question_reports').select('*').order('created_at', { ascending: false }),
         sb.from('banks').select('*').eq('subject_id', subjectId),
-        sb.from('exams').select('*').eq('subject_id', subjectId)
+        sb.from('exams').select('*').eq('subject_id', subjectId).order('id', { ascending: true })
     ]);
 
     let html = '';
 
-    // عرض بلاغات الأسئلة أولاً
     if (reports && reports.length > 0) {
         html += `<h4 style="margin:10px 0; color:var(--danger);">⚠️ بلاغات الأسئلة (${reports.length})</h4>`;
         reports.forEach(r => {
@@ -799,10 +824,23 @@ async function loadAdminItems() {
     });
 
     (exams || []).forEach(e => {
+        const isPub = e.is_published !== false;
+        const inAll = e.include_in_all !== false;
+        const pubBadge = isPub
+            ? '<span class="badge-solved">🔓 مفتوح</span>'
+            : '<span class="badge-unsolved" style="color:var(--danger);">🔒 مغلق</span>';
+        const allBadge = inAll
+            ? '<span class="badge-solved">🎲 ظاهر في العشوائي</span>'
+            : '<span class="badge-unsolved">🚫 مخفي عن العشوائي</span>';
+
         html += `
             <div class="item-row">
-                <span>📝 امتحان تفاعلي: ${e.title}</span>
-                <button class="btn-danger" onclick="deleteItem('exams', ${e.id})">حذف</button>
+                <span>📝 ${pubBadge} ${allBadge} <strong>${e.title}</strong> (${e.questions ? e.questions.length : 0} سؤال)</span>
+                <div>
+                    <button class="btn-outline" onclick="toggleExamFlag(${e.id}, 'is_published', ${!isPub})">${isPub ? '🔒 قفل الامتحان' : '🔓 فتح الامتحان'}</button>
+                    <button class="btn-outline" onclick="toggleExamFlag(${e.id}, 'include_in_all', ${!inAll})">${inAll ? '🚫 إخفاء من العشوائي' : '🎲 إظهار في العشوائي'}</button>
+                    <button class="btn-danger" onclick="deleteItem('exams', ${e.id})">حذف</button>
+                </div>
             </div>
         `;
     });
