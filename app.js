@@ -15,6 +15,9 @@ const subjects = [
 
 let currentSubject = null;
 let currentExamsList = [];
+let currentAdminBanks = [];
+let currentAdminExams = [];
+let isReorderingAdmin = false;
 let currentCombinedQuestions = [];
 let activeExam = null;
 let activeExamKey = null;
@@ -180,8 +183,8 @@ async function loadSubjectData(subjectId) {
 
     const [isAdmin, { data: banks }, { data: exams }] = await Promise.all([
         isAdminLoggedIn(),
-        sb.from('banks').select('*').eq('subject_id', subjectId).order('id', { ascending: true }),
-        sb.from('exams').select('*').eq('subject_id', subjectId).order('id', { ascending: true })
+        sb.from('banks').select('*').eq('subject_id', subjectId).order('sort_order', { ascending: true }).order('id', { ascending: true }),
+        sb.from('exams').select('*').eq('subject_id', subjectId).order('sort_order', { ascending: true }).order('id', { ascending: true })
     ]);
 
     loader.classList.add('hidden');
@@ -699,6 +702,18 @@ function closeAdminPanel() {
     showSubjects();
 }
 
+async function getNextSortOrder(table, subjectId) {
+    const { data } = await sb
+        .from(table)
+        .select('sort_order')
+        .eq('subject_id', subjectId)
+        .order('sort_order', { ascending: false })
+        .limit(1);
+
+    const maxOrder = (data && data[0] && typeof data[0].sort_order === 'number') ? data[0].sort_order : 0;
+    return maxOrder + 10;
+}
+
 async function uploadBank() {
     const subjectId = document.getElementById('admin-bank-subject').value;
     const bankType = document.getElementById('admin-bank-type').value;
@@ -726,9 +741,16 @@ async function uploadBank() {
     }
 
     const { data: publicUrlData } = sb.storage.from('pdfs').getPublicUrl(fileName);
+    const nextOrder = await getNextSortOrder('banks', subjectId);
 
     const { error: dbError } = await sb.from('banks').insert([
-        { subject_id: subjectId, bank_type: bankType, title: title, pdf_url: publicUrlData.publicUrl }
+        {
+            subject_id: subjectId,
+            bank_type: bankType,
+            title: title,
+            pdf_url: publicUrlData.publicUrl,
+            sort_order: nextOrder
+        }
     ]);
 
     btn.disabled = false;
@@ -766,13 +788,16 @@ async function uploadExam() {
     btn.disabled = true;
     btn.textContent = 'جاري الحفظ...';
 
+    const nextOrder = await getNextSortOrder('exams', subjectId);
+
     const { error } = await sb.from('exams').insert([
         {
             subject_id: subjectId,
             title: title,
             questions: parsedQuestions,
             is_published: false,
-            include_in_all: false
+            include_in_all: false,
+            sort_order: nextOrder
         }
     ]);
 
@@ -798,22 +823,77 @@ async function toggleExamFlag(examId, field, newValue) {
     loadAdminItems();
 }
 
-async function loadAdminItems() {
-    const subjectId = document.getElementById('admin-manage-subject').value;
-    const list = document.getElementById('admin-items-list');
-    list.innerHTML = 'جاري التحميل...';
+// --- إعادة ترتيب العناصر (↑ / ↓) مع مزامنة sort_order ---
+async function moveAdminItem(table, index, direction) {
+    if (isReorderingAdmin) return;
+    const list = table === 'banks' ? currentAdminBanks : currentAdminExams;
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    if (targetIndex < 0 || targetIndex >= list.length) return;
 
-    const [{ data: reports }, { data: banks }, { data: exams }] = await Promise.all([
-        sb.from('question_reports').select('*').order('created_at', { ascending: false }),
-        sb.from('banks').select('*').eq('subject_id', subjectId),
-        sb.from('exams').select('*').eq('subject_id', subjectId).order('id', { ascending: true })
-    ]);
+    const current = list[index];
+    const target = list[targetIndex];
+
+    const prevList = list.map(x => ({ ...x }));
+    const nextList = list.map(x => ({ ...x }));
+
+    // توحيد أرقام الترتيب لو كانت متساوية أو صفرية
+    nextList.forEach((item, i) => {
+        item.sort_order = (i + 1) * 10;
+    });
+
+    const tempOrder = nextList[index].sort_order;
+    nextList[index].sort_order = nextList[targetIndex].sort_order;
+    nextList[targetIndex].sort_order = tempOrder;
+
+    const swapped = nextList[index];
+    nextList[index] = nextList[targetIndex];
+    nextList[targetIndex] = swapped;
+
+    if (table === 'banks') currentAdminBanks = nextList;
+    else currentAdminExams = nextList;
+    renderAdminLists();
+
+    isReorderingAdmin = true;
+    let saveError = null;
+
+    // محاولة استخدام RPC أولاً، ثم التحديث المباشر كخيار احتياطي
+    const { error: rpcError } = await sb.rpc('swap_sort_order', {
+        p_table: table,
+        p_id_a: current.id,
+        p_id_b: target.id
+    });
+
+    if (rpcError) {
+        const updates = await Promise.all(
+            nextList.map(item =>
+                sb.from(table).update({ sort_order: item.sort_order }).eq('id', item.id)
+            )
+        );
+        const failed = updates.find(r => r.error);
+        if (failed) saveError = failed.error;
+    }
+
+    isReorderingAdmin = false;
+
+    if (saveError) {
+        alert('تعذر حفظ الترتيب الجديد: ' + saveError.message);
+        if (table === 'banks') currentAdminBanks = prevList;
+        else currentAdminExams = prevList;
+        renderAdminLists();
+    } else {
+        await loadAdminItems();
+    }
+}
+
+function renderAdminLists() {
+    const list = document.getElementById('admin-items-list');
+    if (!list) return;
 
     let html = '';
 
-    if (reports && reports.length > 0) {
-        html += `<h4 style="margin:10px 0; color:var(--danger);">⚠️ بلاغات الأسئلة (${reports.length})</h4>`;
-        reports.forEach(r => {
+    if (currentAdminReports && currentAdminReports.length > 0) {
+        html += `<h4 style="margin:10px 0; color:var(--danger);">⚠️ بلاغات الأسئلة (${currentAdminReports.length})</h4>`;
+        currentAdminReports.forEach(r => {
             html += `
                 <div class="item-row" style="border-inline-start-color: var(--danger);">
                     <span style="direction:ltr; text-align:left;">
@@ -827,43 +907,74 @@ async function loadAdminItems() {
         });
     }
 
-    (banks || []).forEach(b => {
-        const badge = b.bank_type === 'solved'
-            ? '<span class="badge-solved">محلول</span>'
-            : (b.bank_type === 'notes'
-                ? '<span class="badge-unsolved" style="color:var(--primary);">كتاب/ملخص</span>'
-                : '<span class="badge-unsolved">غير محلول</span>');
-        html += `
-            <div class="item-row">
-                <span>${b.bank_type === 'notes' ? '📚' : '📄'} ${badge} ${b.title}</span>
-                <button class="btn-danger" onclick="deleteItem('banks', ${b.id})">حذف</button>
-            </div>
-        `;
-    });
-
-    (exams || []).forEach(e => {
-        const isPub = e.is_published !== false;
-        const inAll = e.include_in_all !== false;
-        const pubBadge = isPub
-            ? '<span class="badge-solved">🔓 مفتوح</span>'
-            : '<span class="badge-unsolved" style="color:var(--danger);">🔒 مغلق</span>';
-        const allBadge = inAll
-            ? '<span class="badge-solved">🎲 ظاهر في العشوائي</span>'
-            : '<span class="badge-unsolved">🚫 مخفي عن العشوائي</span>';
-
-        html += `
-            <div class="item-row">
-                <span>📝 ${pubBadge} ${allBadge} <strong>${e.title}</strong> (${e.questions ? e.questions.length : 0} سؤال)</span>
-                <div>
-                    <button class="btn-outline" onclick="toggleExamFlag(${e.id}, 'is_published', ${!isPub})">${isPub ? '🔒 قفل الامتحان' : '🔓 فتح الامتحان'}</button>
-                    <button class="btn-outline" onclick="toggleExamFlag(${e.id}, 'include_in_all', ${!inAll})">${inAll ? '🚫 إخفاء من العشوائي' : '🎲 إظهار في العشوائي'}</button>
-                    <button class="btn-danger" onclick="deleteItem('exams', ${e.id})">حذف</button>
+    if (currentAdminBanks.length > 0) {
+        html += `<h4 style="margin:12px 0 6px;">📚 البنوك والملفات (${currentAdminBanks.length})</h4>`;
+        currentAdminBanks.forEach((b, idx) => {
+            const badge = b.bank_type === 'solved'
+                ? '<span class="badge-solved">محلول</span>'
+                : (b.bank_type === 'notes'
+                    ? '<span class="badge-unsolved" style="color:var(--primary);">كتاب/ملخص</span>'
+                    : '<span class="badge-unsolved">غير محلول</span>');
+            html += `
+                <div class="item-row">
+                    <span>${b.bank_type === 'notes' ? '📚' : '📄'} ${badge} ${b.title}</span>
+                    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                        <button class="btn-outline" ${idx === 0 ? 'disabled' : ''} onclick="moveAdminItem('banks', ${idx}, 'up')">↑</button>
+                        <button class="btn-outline" ${idx === currentAdminBanks.length - 1 ? 'disabled' : ''} onclick="moveAdminItem('banks', ${idx}, 'down')">↓</button>
+                        <button class="btn-danger" onclick="deleteItem('banks', ${b.id})">حذف</button>
+                    </div>
                 </div>
-            </div>
-        `;
-    });
+            `;
+        });
+    }
+
+    if (currentAdminExams.length > 0) {
+        html += `<h4 style="margin:14px 0 6px;">📝 الامتحانات التفاعلية (${currentAdminExams.length})</h4>`;
+        currentAdminExams.forEach((e, idx) => {
+            const isPub = e.is_published !== false;
+            const inAll = e.include_in_all !== false;
+            const pubBadge = isPub
+                ? '<span class="badge-solved">🔓 مفتوح</span>'
+                : '<span class="badge-unsolved" style="color:var(--danger);">🔒 مغلق</span>';
+            const allBadge = inAll
+                ? '<span class="badge-solved">🎲 ظاهر في العشوائي</span>'
+                : '<span class="badge-unsolved">🚫 مخفي عن العشوائي</span>';
+
+            html += `
+                <div class="item-row">
+                    <span>📝 ${pubBadge} ${allBadge} <strong>${e.title}</strong> (${e.questions ? e.questions.length : 0} سؤال)</span>
+                    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                        <button class="btn-outline" ${idx === 0 ? 'disabled' : ''} onclick="moveAdminItem('exams', ${idx}, 'up')">↑</button>
+                        <button class="btn-outline" ${idx === currentAdminExams.length - 1 ? 'disabled' : ''} onclick="moveAdminItem('exams', ${idx}, 'down')">↓</button>
+                        <button class="btn-outline" onclick="toggleExamFlag(${e.id}, 'is_published', ${!isPub})">${isPub ? '🔒 قفل الامتحان' : '🔓 فتح الامتحان'}</button>
+                        <button class="btn-outline" onclick="toggleExamFlag(${e.id}, 'include_in_all', ${!inAll})">${inAll ? '🚫 إخفاء من العشوائي' : '🎲 إظهار في العشوائي'}</button>
+                        <button class="btn-danger" onclick="deleteItem('exams', ${e.id})">حذف</button>
+                    </div>
+                </div>
+            `;
+        });
+    }
 
     list.innerHTML = html || '<p>لا يوجد محتوى مضاف لهذه المادة بعد.</p>';
+}
+
+let currentAdminReports = [];
+
+async function loadAdminItems() {
+    const subjectId = document.getElementById('admin-manage-subject').value;
+    const list = document.getElementById('admin-items-list');
+    list.innerHTML = 'جاري التحميل...';
+
+    const [{ data: reports }, { data: banks }, { data: exams }] = await Promise.all([
+        sb.from('question_reports').select('*').order('created_at', { ascending: false }),
+        sb.from('banks').select('*').eq('subject_id', subjectId).order('sort_order', { ascending: true }).order('id', { ascending: true }),
+        sb.from('exams').select('*').eq('subject_id', subjectId).order('sort_order', { ascending: true }).order('id', { ascending: true })
+    ]);
+
+    currentAdminReports = reports || [];
+    currentAdminBanks = banks || [];
+    currentAdminExams = exams || [];
+    renderAdminLists();
 }
 
 async function deleteItem(table, id) {
