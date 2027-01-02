@@ -209,7 +209,7 @@ async function loadSubjectData(subjectId) {
                 <span><strong>📄 ${b.title}</strong></span>
                 <div>
                     <a href="${b.pdf_url}" target="_blank" download class="btn-outline">تحميل PDF</a>
-                    <button class="btn-primary" onclick="openPdf('${b.title}', '${b.pdf_url}')">عرض الآن</button>
+                    <button class="btn-primary" onclick='openPdf(${JSON.stringify(b.title)}, ${JSON.stringify(b.pdf_url)})'>عرض الآن</button>
                 </div>
             </div>
         `).join('');
@@ -223,7 +223,7 @@ async function loadSubjectData(subjectId) {
                 <span><strong>✅ ${b.title}</strong></span>
                 <div>
                     <a href="${b.pdf_url}" target="_blank" download class="btn-outline">تحميل PDF</a>
-                    <button class="btn-primary" onclick="openPdf('${b.title}', '${b.pdf_url}')">عرض الآن</button>
+                    <button class="btn-primary" onclick='openPdf(${JSON.stringify(b.title)}, ${JSON.stringify(b.pdf_url)})'>عرض الآن</button>
                 </div>
             </div>
         `).join('');
@@ -237,7 +237,7 @@ async function loadSubjectData(subjectId) {
                 <span><strong>📚 ${b.title}</strong></span>
                 <div>
                     <a href="${b.pdf_url}" target="_blank" download class="btn-outline">تحميل PDF</a>
-                    <button class="btn-primary" onclick="openPdf('${b.title}', '${b.pdf_url}')">عرض الآن</button>
+                    <button class="btn-primary" onclick='openPdf(${JSON.stringify(b.title)}, ${JSON.stringify(b.pdf_url)})'>عرض الآن</button>
                 </div>
             </div>
         `).join('');
@@ -823,6 +823,41 @@ async function toggleExamFlag(examId, field, newValue) {
     loadAdminItems();
 }
 
+// --- تعديل اسم أي بنك أو امتحان في المنصة بالكامل ---
+async function renameItem(table, id, currentTitle) {
+    const nextTitle = prompt('اكتب الاسم الجديد:', currentTitle || '');
+    if (nextTitle === null) return;
+
+    const cleanTitle = nextTitle.trim();
+    if (!cleanTitle || cleanTitle === currentTitle) return;
+
+    const { error } = await sb
+        .from(table)
+        .update({ title: cleanTitle })
+        .eq('id', id);
+
+    if (error) {
+        alert('تعذر تعديل الاسم: ' + error.message);
+        return;
+    }
+
+    if (table === 'exams') {
+        currentAdminExams = currentAdminExams.map(ex =>
+            ex.id === id ? { ...ex, title: cleanTitle } : ex
+        );
+    } else if (table === 'banks') {
+        currentAdminBanks = currentAdminBanks.map(b =>
+            b.id === id ? { ...b, title: cleanTitle } : b
+        );
+    }
+
+    renderAdminLists();
+
+    if (currentSubject) {
+        await loadSubjectData(currentSubject.id);
+    }
+}
+
 // --- إعادة ترتيب العناصر (↑ / ↓) مع مزامنة sort_order ---
 async function moveAdminItem(table, index, direction) {
     if (isReorderingAdmin) return;
@@ -921,6 +956,7 @@ function renderAdminLists() {
                     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                         <button class="btn-outline" ${idx === 0 ? 'disabled' : ''} onclick="moveAdminItem('banks', ${idx}, 'up')">↑</button>
                         <button class="btn-outline" ${idx === currentAdminBanks.length - 1 ? 'disabled' : ''} onclick="moveAdminItem('banks', ${idx}, 'down')">↓</button>
+                        <button class="btn-outline" onclick='renameItem("banks", ${b.id}, ${JSON.stringify(b.title)})'>✏️ تعديل الاسم</button>
                         <button class="btn-danger" onclick="deleteItem('banks', ${b.id})">حذف</button>
                     </div>
                 </div>
@@ -946,6 +982,7 @@ function renderAdminLists() {
                     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                         <button class="btn-outline" ${idx === 0 ? 'disabled' : ''} onclick="moveAdminItem('exams', ${idx}, 'up')">↑</button>
                         <button class="btn-outline" ${idx === currentAdminExams.length - 1 ? 'disabled' : ''} onclick="moveAdminItem('exams', ${idx}, 'down')">↓</button>
+                        <button class="btn-outline" onclick='renameItem("exams", ${e.id}, ${JSON.stringify(e.title)})'>✏️ تعديل الاسم</button>
                         <button class="btn-outline" onclick="toggleExamFlag(${e.id}, 'is_published', ${!isPub})">${isPub ? '🔒 قفل الامتحان' : '🔓 فتح الامتحان'}</button>
                         <button class="btn-outline" onclick="toggleExamFlag(${e.id}, 'include_in_all', ${!inAll})">${inAll ? '🚫 إخفاء من العشوائي' : '🎲 إظهار في العشوائي'}</button>
                         <button class="btn-danger" onclick="deleteItem('exams', ${e.id})">حذف</button>
